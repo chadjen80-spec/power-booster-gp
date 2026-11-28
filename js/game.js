@@ -898,6 +898,16 @@
       if (this.isPlayer) { audio.sfx('boost3'); bigMsg('PERFECT START! BOOST Lv.3', true); race.shake = 0.4; stat(this, 'perfectstart'); }
     }
 
+    // boost pad: jumps straight to Booster Lv.3 for a full stage. A boost the racer paid for with a full gauge stays
+    // theirs (so it can still chain into the ultimate); otherwise it is free and leaves the gauge alone.
+    padBoost() {
+      if (this.stage === 4) return;
+      const fresh = this.stage < 3 || this.stageTimer < STAGE_TIME - 0.6;   // announce on entry, not every frame on the pad
+      const paid = this.stage > 0 && !this.freeBoost && this.boostMax === 3;
+      this.stage = 3; this.boostMax = 3; this.freeBoost = !paid; this.stageTimer = this.stageDur = STAGE_TIME;
+      if (this.isPlayer && fresh) { audio.sfx('boost3'); bigMsg('BOOST Lv.3!', true); race.shake = 0.3; }
+    }
+
     // ultimate meter: fills from driving well (drifts, air time, items) and faster for racers further back
     chargeUlt(amount) {
       if (!this.def.ult || this.stage === 4) return;
@@ -1853,7 +1863,7 @@
         if (!r.auth) continue;
         const d = (r.idx - p.idx + N) % N;   // samples are 2.5 apart: the 12-long pad spans about +-2.4 samples
         if ((d <= 2 || d >= N - 2) && Math.abs(track.lateral(r.pos, r.idx) - p.lat) < p.half + 0.4 && r.spin <= 0) {
-          if (r.turbo < 0.5 && r.isPlayer) audio.sfx('turbo');
+          r.padBoost();
           r.turbo = Math.max(r.turbo, 1.0);
         }
       }
