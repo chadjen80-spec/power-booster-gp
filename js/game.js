@@ -28,7 +28,8 @@
   // status effects from other racers' ultimates don't touch Shadow Veil or Radiant
   const unstoppable = r => r.stage === 4 && (r.def.ult === 'veil' || r.def.ult === 'radiant');
   const veiled = r => r.stage === 4 && r.def.ult === 'veil';
-  const CORK_TURNS = 3, CORK_PIVOT = 1.6;   // Wind Glide roll: full turns, and pivot height (mid-rider) above the board
+  // Wind Glide roll: full turns, seconds to spin up / down, and pivot height (mid-rider) above the board
+  const CORK_TURNS = 10, CORK_RAMP = 0.5, CORK_PIVOT = 1.6;
   const GAUGE_REGEN = 7;                         // gauge % per second
   const EMP_DELAY = 10;                          // seconds an EMP counts down over each target's head before it strikes
   const BOOST_MIN = 20;                          // gauge % needed for a short Lv.1-only boost
@@ -1463,11 +1464,13 @@
       }
     }
 
-    // roll angle through Wind Glide: smooth start and finish, 3 turns in total
+    // roll angle through Wind Glide: spins up in CORK_RAMP seconds, drills at a steady rate, then spins down to level
     corkscrewAngle() {
-      const t = 1 - Math.max(0, this.stageTimer) / ULT_TIME;
-      const e = t * t * (3 - 2 * t);
-      return e * Math.PI * 2 * CORK_TURNS;
+      const T = ULT_TIME, r = CORK_RAMP, total = Math.PI * 2 * CORK_TURNS, w = total / (T - r);
+      const t = Math.min(T, Math.max(0, T - this.stageTimer));
+      if (t < r) return w * t * t / (2 * r);
+      if (t > T - r) return total - w * (T - t) * (T - t) / (2 * r);
+      return w * (t - r / 2);
     }
 
     emitParticles(dt, flameCol) {
