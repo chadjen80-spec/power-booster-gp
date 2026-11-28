@@ -58,6 +58,15 @@
   }
   const sphere = (r, w, h) => new THREE.SphereGeometry(r, w || 20, h || 14);
   const capsule = (r, len) => new THREE.CapsuleGeometry(r, len, 6, 14);
+  // smooth surface of revolution through [r, y] control points (a Catmull-Rom curve, so no creases between them)
+  const lathe = (pts, n, segs) => new THREE.LatheGeometry(new THREE.SplineCurve(pts.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(n || 32), segs || 32);
+  // capsule that narrows from radius r0 at its top (y = 0) to r1 at its bottom (y = -len), with round ends
+  function taper(r0, r1, len) {
+    const pts = [];
+    for (let i = 0; i <= 8; i++) { const a = i / 8 * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-3, r0 * Math.sin(a)), r0 * Math.cos(a))); }
+    for (let i = 0; i <= 8; i++) { const a = Math.PI / 2 + i / 8 * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-3, r1 * Math.sin(a)), -len + r1 * Math.cos(a))); }
+    return new THREE.LatheGeometry(pts, 28);
+  }
   // point a mesh's +Y axis along dir
   function aim(m, dir) { m.quaternion.setFromUnitVectors(new V3(0, 1, 0), dir.clone().normalize()); }
 
@@ -398,6 +407,63 @@
   // a wing that flaps around its own origin (the root on the back); s = +1 character's left, -1 right
   function wingRig(g, s) { return { g, s, y: g.rotation.y, z: g.rotation.z }; }
 
+  // Smooth body pieces, shared by every racer (built once). Coordinates match the body layout in buildRider: the torso in
+  // rider space, the arm pieces in the arm's space (shoulder at the origin, hanging along -Y).
+  const once = f => { let g; return () => g || (g = f()); };
+  const bodyGeo = {
+    // shirt: one smooth shape from waist to neck, widening into rounded shoulders that meet the arms
+    torso: once(() => lathe([[0.001, 0.84], [0.19, 0.86], [0.25, 0.94], [0.255, 1.08], [0.27, 1.22], [0.295, 1.31],
+      [0.28, 1.38], [0.2, 1.435], [0.11, 1.465], [0.001, 1.475]], 40, 40).scale(1, 1, 0.76)),
+    // the same with the frilled top worn over a skirt
+    torsoFrill: once(() => THREE.BufferGeometryUtils.mergeBufferGeometries([bodyGeo.torso().clone(),
+      ruffle(0.24, 0.33, 0.14, 10, 0.12).translate(0, 1.22, 0)])),
+    // sleeve: round shoulder cap (looks right at any arm angle), gently narrowing, with a turned-in hem
+    sleeve: once(() => {
+      const pts = new THREE.SplineCurve([[0.001, 0.1], [0.055, 0.088], [0.088, 0.05], [0.1, 0], [0.098, -0.08], [0.092, -0.16], [0.087, -0.21]]
+        .map(([r, y]) => new THREE.Vector2(r, y))).getPoints(24);
+      pts.push(new THREE.Vector2(0.079, -0.218), new THREE.Vector2(0.07, -0.2));
+      return new THREE.LatheGeometry(pts, 32);
+    }),
+    // upper arm and forearm: their round ends share one radius at the elbow, so the bend stays seamless
+    upperArm: once(() => taper(0.073, 0.064, -ELBOW_Y)),
+    forearm: once(() => taper(0.064, 0.054, 0.165)),
+    // the whole bare arm as one piece, shoulder to fingertips (for Blender racers, whose elbows bend by skinning)
+    arm: once(() => {
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(bodyGeo.upperArm()));
+      const f = new THREE.Mesh(bodyGeo.forearm()); f.position.y = ELBOW_Y; g.add(f);
+      buildHand(null, g);
+      g.updateMatrixWorld(true);
+      return THREE.BufferGeometryUtils.mergeBufferGeometries(g.children.map(m => m.geometry.clone().applyMatrix4(m.matrixWorld)));
+    }),
+  };
+  // Blender racers exported from the game's templates still carry the old primitive-built shirt and arms. Those pieces,
+  // recognised by their exact size and triangle count (so anything re-modelled in Blender is left alone), get the smooth
+  // shapes above, keeping the model's own materials and placement.
+  const TEMPLATE_PARTS = [
+    { tris: [1404], min: [-0.39, 0.81, -0.2], max: [0.39, 1.51, 0.2], geo: bodyGeo.torso },
+    { tris: [1788], min: [-0.39, 0.81, -0.36], max: [0.39, 1.51, 0.36], geo: bodyGeo.torsoFrill },
+    { tris: [952], min: [-0.1, -0.28, -0.1], max: [0.1, 0.1, 0.1], geo: bodyGeo.sleeve },
+    { tris: [916, 2752], min: [-0.07, null, -0.08], max: [0.07, -0.13, 0.09], geo: bodyGeo.arm },
+  ];
+  const smoothCache = new WeakMap();   // template geometry -> smooth replacement (or null)
+  function smoothTemplateBody(src) {
+    src.traverse(o => {
+      if (!o.isMesh || o.isSkinnedMesh || Array.isArray(o.material)) return;
+      let rep = smoothCache.get(o.geometry);
+      if (rep === undefined) {
+        const g = o.geometry, tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
+        if (!g.boundingBox) g.computeBoundingBox();
+        const b = g.boundingBox, near = (v, t) => t == null || Math.abs(v - t) < 0.015;
+        const part = TEMPLATE_PARTS.find(t => t.tris.includes(tris) &&
+          ['x', 'y', 'z'].every((a, i) => near(b.min[a], t.min[i]) && near(b.max[a], t.max[i])));
+        rep = part ? part.geo().clone() : null;   // a copy per model: the arm is skinned to that model's own bones
+        smoothCache.set(o.geometry, rep);
+      }
+      if (rep) o.geometry = rep;
+    });
+  }
+
   function buildRider(def) {
     // node names are the contract with Blender models (see docs/BLENDER.md)
     const wings = [];
@@ -435,26 +501,18 @@
       const hips = mesh(capsule(0.2, 0.06), pantsM, 0, 0.9, 0, body); hips.scale.set(1.15, 0.8, 0.85);   // slim seat, no bulge
       mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.06, 18), accM, 0, 0.97, 0, body);   // belt
     }
-    const torso = mesh(capsule(0.25, 0.2), shirtM, 0, 1.16, 0, body);
-    torso.scale.set(1, 1, 0.82);
+    mesh(bodyGeo.torso(), shirtM, 0, 0, 0, body);
     if (def.skirt) mesh(ruffle(0.24, 0.33, 0.14, 10, 0.12), shirtM, 0, 1.22, 0, body);   // frilled top
     mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.28, 12), skinM, 0, 1.54, 0, body);   // neck, long enough to show under the chin
     mesh(new THREE.TorusGeometry(0.13, 0.04, 8, 16), accM, 0, 1.42, 0, body).rotation.x = Math.PI / 2;   // collar
-    // shoulders: rounded deltoids that carry the torso out to the arms, so the arms grow from the body instead of being stuck on
-    for (const s of [-1, 1]) {
-      const d = mesh(sphere(1, 16, 12), shirtM, s * 0.22, 1.33, 0, body);
-      d.scale.set(0.17, 0.13, 0.15);
-    }
-    // arms out for balance
+    // arms out for balance: smooth sleeve, upper arm and forearm (see bodyGeo)
     const arms = [], fores = [];
     for (const s of [-1, 1]) {
       const sh = new THREE.Group(); sh.name = s < 0 ? 'ArmR' : 'ArmL'; sh.position.set(s * 0.31, 1.34, 0); sh.rotation.z = s * 1.05; body.add(sh);
-      mesh(sphere(0.105, 14, 10), shirtM, 0, 0, 0, sh);   // shoulder joint: round, so it looks right at any arm angle
-      mesh(capsule(0.095, 0.14), shirtM, 0, -0.12, 0, sh);   // sleeve
-      mesh(capsule(0.07, 0.12), skinM, 0, -0.2, 0, sh);       // upper arm
+      mesh(bodyGeo.sleeve(), shirtM, 0, 0, 0, sh);
+      mesh(bodyGeo.upperArm(), skinM, 0, 0, 0, sh);
       const fore = new THREE.Group(); fore.name = 'Forearm' + (s < 0 ? 'R' : 'L'); fore.position.y = ELBOW_Y; sh.add(fore);
-      mesh(sphere(0.07, 12, 8), skinM, 0, 0, 0, fore);        // elbow
-      mesh(capsule(0.066, 0.13), skinM, 0, -0.1, 0, fore);
+      mesh(bodyGeo.forearm(), skinM, 0, 0, 0, fore);
       buildHand(skinM, fore, -0.47 - ELBOW_Y);
       arms.push(sh); fores.push(fore);
     }
@@ -953,6 +1011,7 @@
         transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, side: m.side }) : m);
       o.material = Array.isArray(o.material) ? softMats : softMats[0];
     });
+    smoothTemplateBody(src);
     const find = name => src.getObjectByName(name) || new THREE.Object3D();   // missing part: animate a dummy
     const upper = find('Upper');
     const head = find('Head');
