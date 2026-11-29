@@ -1446,9 +1446,26 @@
         race.particles.emit(3, { pos: m.root.position.clone().add(new V3(0, 1.8, 0)), spread: 10, color: c => c.setHSL(0.14, 1, 0.6 + Math.random() * 0.3),
           life: 0.2, size: [0.6, 0.1], jitter: 3 });
       }
-      if (close && ult === 'radiant') {   // golden sparkles drifting up
-        race.particles.emit(2, { pos: m.root.position.clone().add(new V3(0, 1.5, 0)), spread: 2, vel: new V3(0, 4, 0), color: 0xfff0a0,
-          life: 0.8, size: [0.7, 0.1], drag: 1, jitter: 4 });
+      // Radiant Light: a warm golden glow round Sunny, motes of light swirling up around the body, and sparkles drifting off
+      if (ult === 'radiant' || (m.radiantGlow && m.radiantGlow.visible)) {
+        if (!m.radiantGlow) { m.radiantGlow = makeRadiantGlow(); m.root.add(m.radiantGlow); }
+        const g = m.radiantGlow, f = g.userData;
+        f.fade += ((ult === 'radiant' ? 1 : 0) - f.fade) * Math.min(1, dt * (ult === 'radiant' ? 6 : 3));
+        g.visible = f.fade > 0.02;
+        const pulse = 1 + Math.sin(race.time * 6) * 0.06;
+        f.core.material.opacity = 0.4 * f.fade; f.core.scale.setScalar(3.4 * pulse);   // soft enough that Sunny still shows
+        f.halo.material.opacity = 0.22 * f.fade; f.halo.scale.setScalar(6.5 * (2 - pulse));
+      }
+      if (close && ult === 'radiant') {
+        const run = this.forward.multiplyScalar(this.speed);   // motes move with the racer, so they stay around it
+        for (let k = 0; k < 6; k++) {   // three spiral strands of light winding up round the rider
+          const a = race.time * 7 + (k % 3) * Math.PI * 2 / 3 + Math.random() * 0.5, rr = 1.3 + Math.random() * 0.7;
+          const p = m.root.position.clone().add(new V3(Math.cos(a) * rr, 0.3 + Math.random() * 3, Math.sin(a) * rr));
+          race.particles.emit(1, { pos: p, vel: run.clone().add(new V3(-Math.sin(a) * 4, 2.5, Math.cos(a) * 4)),
+            color: c => c.setHSL(0.11 + Math.random() * 0.04, 1, 0.6 + Math.random() * 0.25), life: 0.5, size: [0.8, 0.1] });
+        }
+        race.particles.emit(2, { pos: m.root.position.clone().add(new V3(0, 1.6, 0)), spread: 2.5, vel: new V3(0, 4, 0), color: 0xfff0a0,
+          life: 0.8, size: [0.7, 0.1], drag: 1, jitter: 4 });   // sparkles left drifting up behind
       }
       if (close && ult === 'ice') {
         race.particles.emit(2, { pos: m.root.localToWorld(new V3(0, 0.4, -2.4)), spread: 3, vel: new V3(0, 2, 0), color: 0xeaffff, life: 0.5, size: [0.6, 0.1], drag: 2 });
@@ -1730,6 +1747,25 @@
       vec3 col = mix(uDark, uEdge, clamp(rim * 0.6 + dash * 0.5, 0.0, 1.0));   // violet-tinged streaks still show at night
       gl_FragColor = vec4(col, clamp(a, 0.0, 0.85));
     }`;
+  // Radiant Light glow: two additive sprites (a bright core and a wide soft halo) centred on Sunny's body
+  let radiantTex = null;
+  function makeRadiantGlow() {
+    if (!radiantTex) {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(255,248,210,1)'); gr.addColorStop(0.25, 'rgba(255,214,90,0.75)');
+      gr.addColorStop(0.6, 'rgba(255,170,30,0.22)'); gr.addColorStop(1, 'rgba(255,150,0,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      radiantTex = new THREE.CanvasTexture(c);
+    }
+    const sprite = () => new THREE.Sprite(new THREE.SpriteMaterial({ map: radiantTex, color: 0xffffff, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false }));
+    const glow = new THREE.Group(), core = sprite(), halo = sprite();
+    core.position.y = 1.5; halo.position.y = 1.5; halo.material.color.setHex(0xffc040);
+    glow.add(halo, core);
+    glow.userData = { core, halo, fade: 0 };
+    return glow;
+  }
   function makeVeilAura() {
     if (!veilGeo) {
       // profile: (radius, z) from the nose back to the open tail; a lathe turns it round the Y axis, then Y -> forward
