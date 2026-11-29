@@ -67,35 +67,78 @@
     for (let i = 0; i <= 8; i++) { const a = Math.PI / 2 + i / 8 * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-3, r1 * Math.sin(a)), -len + r1 * Math.cos(a))); }
     return new THREE.LatheGeometry(pts, 28);
   }
-  // One smooth closed tube hanging along -Y: keys [[y, rx, rz], ...] from top to bottom give an elliptical cross-section
-  // (rx across X, rz across Z) that is eased between keys with a Catmull-Rom curve, so it swells and narrows without
-  // creases. Both ends are rounded off: a dome of the first key's size above it, and a cap `tip` long below the last.
-  function smoothLimb(keys, tip, seg) {
-    seg = seg || 28;
-    const fx = new THREE.SplineCurve(keys.map(([y, rx]) => new THREE.Vector2(y, rx)));
-    const fz = new THREE.SplineCurve(keys.map(([y, , rz]) => new THREE.Vector2(y, rz)));
-    const rings = [];   // [y, rx, rz]
-    const [y0, ax, az] = keys[0];
-    const top = Math.max(ax, az);
-    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI / 2; rings.push([y0 + top * Math.cos(a), ax * Math.sin(a), az * Math.sin(a)]); }
-    const n = Math.max(12, Math.round((y0 - keys[keys.length - 1][0]) / 0.008));
-    for (let i = 0; i <= n; i++) { const t = i / n, p = fx.getPoint(t), q = fz.getPoint(t); rings.push([p.x, p.y, q.y]); }
-    const [yE, ex, ez] = rings[rings.length - 1];
-    for (let i = 1; i <= 8; i++) { const a = i / 8 * Math.PI / 2; rings.push([yE - tip * Math.sin(a), ex * Math.cos(a), ez * Math.cos(a)]); }
-    const pos = [], idx = [];
-    rings.forEach(([y, rx, rz]) => {
-      for (let j = 0; j < seg; j++) { const a = j / seg * Math.PI * 2; pos.push(Math.max(rx, 1e-4) * Math.sin(a), y, Math.max(rz, 1e-4) * Math.cos(a)); }
-    });
-    for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < seg; j++) {   // rings wrap round, so there's no seam
-      const a = i * seg + j, a1 = i * seg + (j + 1) % seg, b = a + seg, b1 = a1 + seg;
-      idx.push(a, b, a1, a1, b, b1);
+  // Smooth shapes from a signed distance function: sdf(x, y, z) < 0 inside. The box is sampled on a grid of `cell`
+  // and turned into a surface with naive surface nets (one vertex per cell the surface passes through, quads across
+  // every grid edge it crosses); normals come from the field's gradient, so blended joins shade without creases.
+  function sdfMesh(sdf, min, max, cell) {
+    const nx = Math.ceil((max[0] - min[0]) / cell), ny = Math.ceil((max[1] - min[1]) / cell), nz = Math.ceil((max[2] - min[2]) / cell);
+    const P = (i, j, k) => (k * (ny + 1) + j) * (nx + 1) + i;
+    const f = new Float32Array((nx + 1) * (ny + 1) * (nz + 1));
+    for (let k = 0; k <= nz; k++) for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++)
+      f[P(i, j, k)] = sdf(min[0] + i * cell, min[1] + j * cell, min[2] + k * cell);
+    const C = (i, j, k) => (k * ny + j) * nx + i, vid = new Int32Array(nx * ny * nz).fill(-1), pos = [];
+    const corners = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
+    const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+    const v = new Float32Array(8);
+    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      let inside = 0;
+      for (let c = 0; c < 8; c++) { v[c] = f[P(i + corners[c][0], j + corners[c][1], k + corners[c][2])]; if (v[c] < 0) inside++; }
+      if (inside === 0 || inside === 8) continue;
+      let sx = 0, sy = 0, sz = 0, m = 0;
+      for (const [a, b] of edges) {
+        if ((v[a] < 0) === (v[b] < 0)) continue;
+        const t = v[a] / (v[a] - v[b]), A = corners[a], B = corners[b];
+        sx += A[0] + (B[0] - A[0]) * t; sy += A[1] + (B[1] - A[1]) * t; sz += A[2] + (B[2] - A[2]) * t; m++;
+      }
+      vid[C(i, j, k)] = pos.length / 3;
+      pos.push(min[0] + (i + sx / m) * cell, min[1] + (j + sy / m) * cell, min[2] + (k + sz / m) * cell);
+    }
+    const idx = [];
+    const quad = (a, b, c, d) => { if (a >= 0 && b >= 0 && c >= 0 && d >= 0) idx.push(a, b, c, a, c, d); };
+    for (let k = 1; k < nz; k++) for (let j = 1; j < ny; j++) for (let i = 0; i < nx; i++) {   // grid edges along x
+      if ((f[P(i, j, k)] < 0) === (f[P(i + 1, j, k)] < 0)) continue;
+      quad(vid[C(i, j - 1, k - 1)], vid[C(i, j, k - 1)], vid[C(i, j, k)], vid[C(i, j - 1, k)]);
+    }
+    for (let k = 1; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 1; i < nx; i++) {   // along y
+      if ((f[P(i, j, k)] < 0) === (f[P(i, j + 1, k)] < 0)) continue;
+      quad(vid[C(i - 1, j, k - 1)], vid[C(i - 1, j, k)], vid[C(i, j, k)], vid[C(i, j, k - 1)]);
+    }
+    for (let k = 0; k < nz; k++) for (let j = 1; j < ny; j++) for (let i = 1; i < nx; i++) {   // along z
+      if ((f[P(i, j, k)] < 0) === (f[P(i, j, k + 1)] < 0)) continue;
+      quad(vid[C(i - 1, j - 1, k)], vid[C(i, j - 1, k)], vid[C(i, j, k)], vid[C(i - 1, j, k)]);
+    }
+    const nrm = new Float32Array(pos.length), e = cell * 0.5;
+    for (let q = 0; q < pos.length; q += 3) {
+      const x = pos[q], y = pos[q + 1], z = pos[q + 2];
+      const gx = sdf(x + e, y, z) - sdf(x - e, y, z), gy = sdf(x, y + e, z) - sdf(x, y - e, z), gz = sdf(x, y, z + e) - sdf(x, y, z - e);
+      const l = Math.hypot(gx, gy, gz) || 1;
+      nrm[q] = gx / l; nrm[q + 1] = gy / l; nrm[q + 2] = gz / l;
+    }
+    // wind every triangle to face out along the field's gradient
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+      const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
+      const wx = pos[c] - pos[a], wy = pos[c + 1] - pos[a + 1], wz = pos[c + 2] - pos[a + 2];
+      const fx = uy * wz - uz * wy, fy = uz * wx - ux * wz, fz = ux * wy - uy * wx;
+      if (fx * (nrm[a] + nrm[b] + nrm[c]) + fy * (nrm[a + 1] + nrm[b + 1] + nrm[c + 1]) + fz * (nrm[a + 2] + nrm[b + 2] + nrm[c + 2]) < 0) {
+        const tmp = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = tmp;
+      }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
     g.setIndex(idx);
-    g.computeVertexNormals();
     return g;
   }
+  // distance helpers for sdfMesh shapes
+  function sdCapsule(x, y, z, a, b, r) {   // segment a-b with radius r, or [ra, rb] for a round cone
+    const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], px = x - a[0], py = y - a[1], pz = z - a[2];
+    const h = Math.max(0, Math.min(1, (px * bx + py * by + pz * bz) / (bx * bx + by * by + bz * bz)));
+    const rr = Array.isArray(r) ? r[0] + (r[1] - r[0]) * h : r;
+    return Math.hypot(px - bx * h, py - by * h, pz - bz * h) - rr;
+  }
+  function smin(a, b, k) { const h = Math.max(0, Math.min(1, 0.5 + 0.5 * (b - a) / k)); return b + (a - b) * h - k * h * (1 - h); }
   // point a mesh's +Y axis along dir
   function aim(m, dir) { m.quaternion.setFromUnitVectors(new V3(0, 1, 0), dir.clone().normalize()); }
 
@@ -414,27 +457,35 @@
     g.computeVertexNormals();
     return g;
   }
-  // Arm and hand shapes, in the arm's space (shoulder at the origin, hanging along -Y, +Z is the rider's front).
-  // The hand is a chibi mitten that grows out of the wrist in one smooth piece: the wrist narrows, the hand widens
-  // front-to-back and flattens side-to-side into a palm, then rounds off at the fingertips; a small thumb sits on its
-  // front edge. Keys: [y, half-thickness across X, half-width across Z].
-  const WRIST_Y = -0.435;
-  const ARM_KEYS = [[0, 0.073, 0.073], [-0.14, 0.069, 0.069], [ELBOW_Y, 0.064, 0.064], [-0.36, 0.058, 0.058]];
-  const HAND_KEYS = [[WRIST_Y, 0.05, 0.052], [-0.47, 0.046, 0.064], [-0.51, 0.041, 0.068], [-0.55, 0.036, 0.062]];
-  const HAND_TIP = 0.045;
-  function thumbGeo() {   // forward and down from the front of the palm, a little toward the body side
-    const t = new THREE.CapsuleGeometry(0.019, 0.04, 6, 14);
-    t.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-0.6, 0, 0.18)));
-    return t.translate(0.006, -0.478, 0.05);
+  // Arm and hand, in the arm's space (shoulder at the origin, hanging along -Y, +Z is the rider's front; the hand is
+  // flat across X with the palm toward the body). A soft palm pad with four fingers and a thumb that grow out of it:
+  // each finger is blended into the palm (and the palm into the wrist) with a smooth union, so the joins are rounded
+  // like a vinyl figure's, while the fingers themselves stay apart. Built as one surface with sdfMesh.
+  const WRIST_Y = -0.43;
+  const FINGERS = [[-0.044, 0.056], [-0.0145, 0.07], [0.0145, 0.067], [0.044, 0.054]];   // [z, length], little finger at the back
+  function handSdf(x, y, z) {
+    // palm: a rounded slab
+    const qx = Math.abs(x) - 0.026, qy = Math.abs(y + 0.475) - 0.034, qz = Math.abs(z) - 0.048;
+    const palm = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - 0.018;
+    let d = smin(sdCapsule(x, y, z, [0, WRIST_Y + 0.03, 0], [0, -0.47, 0], [0.048, 0.042]), palm, 0.03);   // wrist into palm
+    let fingers = Infinity;
+    for (const [fz, len] of FINGERS) {   // each finger blends into the palm, but not into its neighbours
+      fingers = Math.min(fingers, smin(palm, sdCapsule(x, y, z, [0, -0.49, fz], [-0.004, -0.505 - len, fz * 1.25], [0.0155, 0.0135]), 0.012));
+    }
+    d = Math.min(d, fingers);
+    const thumb = sdCapsule(x, y, z, [0, -0.455, 0.035], [0.004, -0.51, 0.076], [0.018, 0.015]);
+    return smin(d, thumb, 0.018);
   }
-  const withThumb = limb => THREE.BufferGeometryUtils.mergeBufferGeometries([limb.toNonIndexed(), thumbGeo().toNonIndexed()]
-    .map(g => { g.deleteAttribute('uv'); return g; }));
+  const HAND_LOW = -0.6;   // below the longest fingertip
   let handCache = null;
-  const handGeo = () => handCache || (handCache = withThumb(smoothLimb(HAND_KEYS, HAND_TIP, 24)));
+  const handGeo = () => handCache || (handCache = sdfMesh((x, y, z) => {
+    // the forearm's end is part of the field too, so the hand grows out of it instead of sitting on it
+    const fore = sdCapsule(x, y, z, [0, WRIST_Y + 0.08, 0], [0, WRIST_Y + 0.03, 0], [0.05, 0.048]);
+    return Math.max(smin(fore, handSdf(x, y, z), 0.02), y - (WRIST_Y + 0.035));   // cut flat, hidden inside the forearm
+  }, [-0.07, HAND_LOW, -0.085], [0.07, WRIST_Y + 0.045, 0.1], 0.006));
   // code-built arms: the hand rides the forearm group, whose origin is the elbow; y0 = palm centre in that group
   function buildHand(skinM, arm, y0) {
-    const h = mesh(handGeo(), skinM, 0, (y0 == null ? -0.47 : y0) + 0.47, 0, arm);
-    return h;
+    return mesh(handGeo(), skinM, 0, (y0 == null ? -0.47 : y0) + 0.47, 0, arm);
   }
   PB.buildHand = buildHand;
 
@@ -460,9 +511,11 @@
     }),
     // upper arm and forearm: their round ends share one radius at the elbow, so the bend stays seamless
     upperArm: once(() => taper(0.073, 0.064, -ELBOW_Y)),
-    forearm: once(() => taper(0.064, 0.05, 0.165)),   // ends at the hand's wrist size
+    forearm: once(() => taper(0.064, 0.05, 0.165)),   // ends at the hand's wrist size (the hand grows out of it)
     // the whole bare arm as one piece, shoulder to fingertips (for Blender racers, whose elbows bend by skinning)
-    arm: once(() => withThumb(smoothLimb(ARM_KEYS.concat(HAND_KEYS), HAND_TIP, 28))),
+    arm: once(() => THREE.BufferGeometryUtils.mergeBufferGeometries([
+      bodyGeo.upperArm().clone(), bodyGeo.forearm().clone().translate(0, ELBOW_Y, 0), handGeo().clone()]
+      .map(g => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k); return g; }))),
   };
   // Blender racers exported from the game's templates still carry the old primitive-built shirt and arms. Those pieces,
   // recognised by their exact size and triangle count (so anything re-modelled in Blender is left alone), get the smooth
