@@ -16,6 +16,7 @@ try {
 const payments = require('./payments');
 const supabase = require('./supabase');
 const ranked = require('./ranked');
+const workforce = require('./workforce');
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
@@ -31,6 +32,7 @@ const PUBLIC = new Set(['index.html', 'css', 'js', 'icons', 'models', 'manifest.
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
   if (url.startsWith('/api/ranked/')) { ranked.handle(req, res, url); return; }
+  if (url.startsWith('/api/workforce/')) { workforce.handle(req, res, url); return; }   // docs/WORKFORCE.md
   if (url.startsWith('/api/')) { payments.handle(req, res, url); return; }
   const rel = path.normalize(url === '/' ? 'index.html' : url.replace(/^\/+/, ''));
   const file = path.join(ROOT, rel);

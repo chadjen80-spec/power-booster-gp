@@ -23,3 +23,12 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
+      # MCR AI Workforce (docs/WORKFORCE.md): optional, needs a Workforce address reachable from Render
+      - key: WORKFORCE_URL
+        sync: false
+      - key: WORKFORCE_API_KEY
+        sync: false
+      - key: WORKFORCE_PROJECT_ID
+        sync: false
+      - key: WORKFORCE_EVENT_SECRET
+        sync: false
