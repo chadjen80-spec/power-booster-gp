@@ -67,6 +67,35 @@
     for (let i = 0; i <= 8; i++) { const a = Math.PI / 2 + i / 8 * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-3, r1 * Math.sin(a)), -len + r1 * Math.cos(a))); }
     return new THREE.LatheGeometry(pts, 28);
   }
+  // One smooth closed tube hanging along -Y: keys [[y, rx, rz], ...] from top to bottom give an elliptical cross-section
+  // (rx across X, rz across Z) that is eased between keys with a Catmull-Rom curve, so it swells and narrows without
+  // creases. Both ends are rounded off: a dome of the first key's size above it, and a cap `tip` long below the last.
+  function smoothLimb(keys, tip, seg) {
+    seg = seg || 28;
+    const fx = new THREE.SplineCurve(keys.map(([y, rx]) => new THREE.Vector2(y, rx)));
+    const fz = new THREE.SplineCurve(keys.map(([y, , rz]) => new THREE.Vector2(y, rz)));
+    const rings = [];   // [y, rx, rz]
+    const [y0, ax, az] = keys[0];
+    const top = Math.max(ax, az);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI / 2; rings.push([y0 + top * Math.cos(a), ax * Math.sin(a), az * Math.sin(a)]); }
+    const n = Math.max(12, Math.round((y0 - keys[keys.length - 1][0]) / 0.008));
+    for (let i = 0; i <= n; i++) { const t = i / n, p = fx.getPoint(t), q = fz.getPoint(t); rings.push([p.x, p.y, q.y]); }
+    const [yE, ex, ez] = rings[rings.length - 1];
+    for (let i = 1; i <= 8; i++) { const a = i / 8 * Math.PI / 2; rings.push([yE - tip * Math.sin(a), ex * Math.cos(a), ez * Math.cos(a)]); }
+    const pos = [], idx = [];
+    rings.forEach(([y, rx, rz]) => {
+      for (let j = 0; j < seg; j++) { const a = j / seg * Math.PI * 2; pos.push(Math.max(rx, 1e-4) * Math.sin(a), y, Math.max(rz, 1e-4) * Math.cos(a)); }
+    });
+    for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < seg; j++) {   // rings wrap round, so there's no seam
+      const a = i * seg + j, a1 = i * seg + (j + 1) % seg, b = a + seg, b1 = a1 + seg;
+      idx.push(a, b, a1, a1, b, b1);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
   // point a mesh's +Y axis along dir
   function aim(m, dir) { m.quaternion.setFromUnitVectors(new V3(0, 1, 0), dir.clone().normalize()); }
 
@@ -385,22 +414,27 @@
     g.computeVertexNormals();
     return g;
   }
-  // A small five-fingered hand at the end of an arm group (arm hangs along -Y, +Z is the rider's front).
-  // The palm is a full rounded pad; every finger starts up inside it (so there's no gap at the knuckles, even at the
-  // edges where the palm curves away), fanned a little front-to-back; the thumb grows from the palm's lower front.
-  const fingerGeo = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 10);
-  const PALM = [0.056, 0.082, 0.082];   // palm half-sizes (x thick, y long, z wide)
+  // Arm and hand shapes, in the arm's space (shoulder at the origin, hanging along -Y, +Z is the rider's front).
+  // The hand is a chibi mitten that grows out of the wrist in one smooth piece: the wrist narrows, the hand widens
+  // front-to-back and flattens side-to-side into a palm, then rounds off at the fingertips; a small thumb sits on its
+  // front edge. Keys: [y, half-thickness across X, half-width across Z].
+  const WRIST_Y = -0.435;
+  const ARM_KEYS = [[0, 0.073, 0.073], [-0.14, 0.069, 0.069], [ELBOW_Y, 0.064, 0.064], [-0.36, 0.058, 0.058]];
+  const HAND_KEYS = [[WRIST_Y, 0.05, 0.052], [-0.47, 0.046, 0.064], [-0.51, 0.041, 0.068], [-0.55, 0.036, 0.062]];
+  const HAND_TIP = 0.045;
+  function thumbGeo() {   // forward and down from the front of the palm, a little toward the body side
+    const t = new THREE.CapsuleGeometry(0.019, 0.04, 6, 14);
+    t.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-0.6, 0, 0.18)));
+    return t.translate(0.006, -0.478, 0.05);
+  }
+  const withThumb = limb => THREE.BufferGeometryUtils.mergeBufferGeometries([limb.toNonIndexed(), thumbGeo().toNonIndexed()]
+    .map(g => { g.deleteAttribute('uv'); return g; }));
+  let handCache = null;
+  const handGeo = () => handCache || (handCache = withThumb(smoothLimb(HAND_KEYS, HAND_TIP, 24)));
+  // code-built arms: the hand rides the forearm group, whose origin is the elbow; y0 = palm centre in that group
   function buildHand(skinM, arm, y0) {
-    y0 = y0 == null ? -0.47 : y0;
-    const palm = mesh(sphere(1, 16, 12), skinM, 0, y0, 0, arm); palm.scale.set(...PALM);
-    const root = y0 - 0.035;   // finger roots, well inside the palm
-    [[-0.051, 0.066], [-0.017, 0.086], [0.017, 0.082], [0.051, 0.07]].forEach(([z, len]) => {   // little finger at the back
-      const f = mesh(fingerGeo(0.0175, len), skinM, 0, root - len / 2, z, arm);
-      f.rotation.x = z * 2.4;   // fan out a little
-    });
-    const thumb = mesh(fingerGeo(0.021, 0.05), skinM, 0.012, y0 - 0.035, 0.058, arm);
-    thumb.rotation.set(-0.6, 0, 0.22);   // forward and down, a little toward the palm
-    return palm;
+    const h = mesh(handGeo(), skinM, 0, (y0 == null ? -0.47 : y0) + 0.47, 0, arm);
+    return h;
   }
   PB.buildHand = buildHand;
 
@@ -426,16 +460,9 @@
     }),
     // upper arm and forearm: their round ends share one radius at the elbow, so the bend stays seamless
     upperArm: once(() => taper(0.073, 0.064, -ELBOW_Y)),
-    forearm: once(() => taper(0.064, 0.054, 0.165)),
+    forearm: once(() => taper(0.064, 0.05, 0.165)),   // ends at the hand's wrist size
     // the whole bare arm as one piece, shoulder to fingertips (for Blender racers, whose elbows bend by skinning)
-    arm: once(() => {
-      const g = new THREE.Group();
-      g.add(new THREE.Mesh(bodyGeo.upperArm()));
-      const f = new THREE.Mesh(bodyGeo.forearm()); f.position.y = ELBOW_Y; g.add(f);
-      buildHand(null, g);
-      g.updateMatrixWorld(true);
-      return THREE.BufferGeometryUtils.mergeBufferGeometries(g.children.map(m => m.geometry.clone().applyMatrix4(m.matrixWorld)));
-    }),
+    arm: once(() => withThumb(smoothLimb(ARM_KEYS.concat(HAND_KEYS), HAND_TIP, 28))),
   };
   // Blender racers exported from the game's templates still carry the old primitive-built shirt and arms. Those pieces,
   // recognised by their exact size and triangle count (so anything re-modelled in Blender is left alone), get the smooth
