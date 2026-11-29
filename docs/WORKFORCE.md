@@ -23,12 +23,18 @@ uv run python -m app.cli create-api-key pbgp
 
 key จะแสดงแค่ครั้งเดียว และได้สิทธิ์แค่ `jobs` (สร้างและดูงาน) ซึ่งพอสำหรับงานนี้
 
+แล้วสร้าง project "Power Booster GP" ที่เก็บข้อมูลแบรนด์และข้อเท็จจริงของเกม (ถ้าไม่มี แคปชันจะใช้ข้อมูลสินค้าของ organization แทน) สคริปต์จะพิมพ์ id ของ project ออกมา รันซ้ำได้เพื่ออัปเดตข้อมูล
+
+```powershell
+uv --directory C:\MCRAIWorkforce\apps\api run python -X utf8 C:\PowerBooster\scripts\workforce-create-project.py
+```
+
 ## 2. ใส่ค่าใน `C:\PowerBooster\.env`
 
 ```
 WORKFORCE_URL=http://localhost:8000
 WORKFORCE_API_KEY=<key จากข้อ 1>
-WORKFORCE_PROJECT_ID=<id ของ project "Power Booster GP" ใน Workforce>
+WORKFORCE_PROJECT_ID=<id ที่ได้จาก workforce-create-project.py>
 ```
 
 ตัวเลือกเพิ่มเติม: `WORKFORCE_BUDGET_USD` (งบต่องาน ค่าเริ่มต้น 2 ดอลลาร์) และ `WORKFORCE_WEB_URL` (ที่อยู่แดชบอร์ด ค่าเริ่มต้น `http://localhost:3000`)
