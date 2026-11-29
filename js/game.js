@@ -1467,6 +1467,36 @@
         race.particles.emit(2, { pos: m.root.position.clone().add(new V3(0, 1.6, 0)), spread: 2.5, vel: new V3(0, 4, 0), color: 0xfff0a0,
           life: 0.8, size: [0.7, 0.1], drag: 1, jitter: 4 });   // sparkles left drifting up behind
       }
+      // ring of flames (Blaze) or ice crystals (Frost) circling the rider, fading in and out with the ultimate
+      for (const [kind, on] of [['fire', ult === 'flame'], ['ice', ult === 'ice']]) {
+        const key = kind === 'fire' ? 'fireRing' : 'iceRing';
+        if (!on && !(m[key] && m[key].visible)) continue;
+        if (!m[key]) { m[key] = makeOrbitRing(kind); m.root.add(m[key]); }
+        const ring = m[key], u = ring.userData;
+        u.fade += ((on ? 1 : 0) - u.fade) * Math.min(1, dt * (on ? 6 : 3));
+        ring.visible = u.fade > 0.02;
+        ring.rotation.y += dt * (kind === 'fire' ? 7 : 4.5);
+        for (const it of u.items) {
+          const fl = kind === 'fire' ? 1 + Math.sin(race.time * 18 + it.a * 5) * 0.2 : 1 + Math.sin(race.time * 5 + it.a * 3) * 0.12;
+          it.s.scale.setScalar((kind === 'fire' ? 1.3 : 0.95) * it.k * fl);
+          it.s.material.opacity = (kind === 'fire' ? 0.85 : 0.9) * u.fade;
+          it.s.material.rotation = kind === 'ice' ? race.time * 2 + it.a : 0;
+        }
+      }
+      // Flame Road: two tongues of fire whirling round Blaze and licking upward, throwing off embers
+      if (close && ult === 'flame') {
+        this.swirl(m, { n: 18, strands: 2, spin: 9, r: [1.4, 2.0], y: [0.1, 3.2], up: 3.5, around: 6, life: 0.5, size: [1.7, 0.3],
+          color: c => c.setHSL(0.01 + Math.random() * 0.07, 1, 0.45 + Math.random() * 0.15) });
+        this.swirl(m, { n: 3, strands: 2, spin: 9, r: [1.8, 2.4], y: [1, 3], up: 6, around: 3, life: 0.7, size: [0.4, 0.05],
+          color: c => c.setHSL(0.12, 1, 0.75) });   // sparks of embers
+      }
+      // Ice Road: a ring of ice crystals spinning round Frost at chest height, glinting, with cold mist curling up
+      if (close && ult === 'ice') {
+        this.swirl(m, { n: 14, strands: 3, spin: 6, r: [1.7, 2.1], y: [0.8, 2.6], up: 0.3, around: 9, life: 0.5, size: [1.0, 0.45],
+          color: c => c.setHSL(0.53 + Math.random() * 0.05, 1, 0.6 + Math.random() * 0.3) });
+        this.swirl(m, { n: 2, strands: 3, spin: 6, r: [1.2, 1.8], y: [0.1, 0.8], up: 1.8, around: 2, life: 0.8, size: [1.0, 1.4],
+          color: 0xdaf6ff });   // mist rising off the board
+      }
       if (close && ult === 'ice') {
         race.particles.emit(2, { pos: m.root.localToWorld(new V3(0, 0.4, -2.4)), spread: 3, vel: new V3(0, 2, 0), color: 0xeaffff, life: 0.5, size: [0.6, 0.1], drag: 2 });
       }
@@ -1478,6 +1508,19 @@
           race.particles.emit(2, { pos: p, spread: 0.6, vel: new V3(0, 0, 0), color: c => c.setHSL(0.27 + Math.random() * 0.12, 0.95, 0.55),
             life: 0.7, size: [0.9, 0.25], drag: 4, jitter: 0.4 });
         }
+      }
+    }
+
+    // Particles whirling round the racer: `strands` evenly spaced arms turning at `spin` rad/s, each particle born at a radius
+    // in o.r and a height in o.y, moving with the racer (so the swirl stays around it) plus tangential and upward drift.
+    swirl(m, o) {
+      const run = this.forward.multiplyScalar(this.speed), c = m.root.position;
+      for (let k = 0; k < o.n; k++) {
+        const a = race.time * o.spin + (k % o.strands) * Math.PI * 2 / o.strands + Math.random() * 0.5;
+        const rr = o.r[0] + Math.random() * (o.r[1] - o.r[0]);
+        const p = new V3(c.x + Math.cos(a) * rr, c.y + o.y[0] + Math.random() * (o.y[1] - o.y[0]), c.z + Math.sin(a) * rr);
+        race.particles.emit(1, { pos: p, vel: run.clone().add(new V3(-Math.sin(a) * o.around, o.up, Math.cos(a) * o.around)),
+          color: o.color, life: o.life, size: o.size });
       }
     }
 
@@ -1765,6 +1808,39 @@
     glow.add(halo, core);
     glow.userData = { core, halo, fade: 0 };
     return glow;
+  }
+  // Flame Road / Ice Road: glowing flames or ice crystals (additive sprites) circling the rider on a spinning, tilted ring
+  const orbitTex = {};
+  function orbitTexture(kind) {
+    if (orbitTex[kind]) return orbitTex[kind];
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+    if (kind === 'fire') {   // soft flame blob, white-hot core to red edge
+      const gr = g.createRadialGradient(64, 72, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(255,250,200,1)'); gr.addColorStop(0.25, 'rgba(255,190,60,0.9)');
+      gr.addColorStop(0.55, 'rgba(255,90,20,0.45)'); gr.addColorStop(1, 'rgba(200,30,0,0)');
+      g.fillStyle = gr; g.beginPath(); g.ellipse(64, 70, 46, 58, 0, 0, Math.PI * 2); g.fill();
+    } else {   // ice crystal: a four-point star with a bright centre and a faint glow
+      const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(230,250,255,0.9)'); gr.addColorStop(0.4, 'rgba(120,210,255,0.25)'); gr.addColorStop(1, 'rgba(80,180,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      g.fillStyle = 'rgba(235,252,255,1)';
+      g.beginPath(); g.moveTo(64, 4); g.lineTo(74, 54); g.lineTo(124, 64); g.lineTo(74, 74); g.lineTo(64, 124); g.lineTo(54, 74);
+      g.lineTo(4, 64); g.lineTo(54, 54); g.closePath(); g.fill();
+    }
+    return (orbitTex[kind] = new THREE.CanvasTexture(c));
+  }
+  function makeOrbitRing(kind) {
+    const ring = new THREE.Group(), items = [], n = kind === 'fire' ? 12 : 9;
+    for (let i = 0; i < n; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: orbitTexture(kind), transparent: true, opacity: 0,
+        color: kind === 'fire' ? 0xffffff : 0xdff6ff, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const a = i / n * Math.PI * 2;
+      s.position.set(Math.cos(a) * 2, 1.5 + Math.sin(a * 2) * 0.5, Math.sin(a) * 2);   // the ring dips and rises as it turns
+      items.push({ s, a, k: 0.8 + Math.random() * 0.5 });
+      ring.add(s);
+    }
+    ring.userData = { kind, items, fade: 0 };
+    return ring;
   }
   function makeVeilAura() {
     if (!veilGeo) {
