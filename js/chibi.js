@@ -464,10 +464,11 @@
   const WRIST_Y = -0.43;
   const FINGERS = [[-0.044, 0.056], [-0.0145, 0.07], [0.0145, 0.067], [0.044, 0.054]];   // [z, length], little finger at the back
   function handSdf(x, y, z) {
-    // palm: a rounded slab
-    const qx = Math.abs(x) - 0.026, qy = Math.abs(y + 0.475) - 0.034, qz = Math.abs(z) - 0.048;
-    const palm = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - 0.018;
-    let d = smin(sdCapsule(x, y, z, [0, WRIST_Y + 0.03, 0], [0, -0.47, 0], [0.048, 0.042]), palm, 0.03);   // wrist into palm
+    // palm: a small slab with thick rounding all round, so its edges are soft like a pillow's, not boxy
+    const qx = Math.abs(x) - 0.006, qy = Math.abs(y + 0.476) - 0.024, qz = Math.abs(z) - 0.03;
+    const palm = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - 0.036;
+    // the wrist: a round taper from inside the forearm down into the palm
+    let d = smin(sdCapsule(x, y, z, [0, WRIST_Y + 0.1, 0], [0, -0.47, 0], [0.05, 0.04]), palm, 0.03);
     let fingers = Infinity;
     for (const [fz, len] of FINGERS) {   // each finger blends into the palm, but not into its neighbours
       fingers = Math.min(fingers, smin(palm, sdCapsule(x, y, z, [0, -0.49, fz], [-0.004, -0.505 - len, fz * 1.25], [0.0155, 0.0135]), 0.012));
@@ -478,11 +479,10 @@
   }
   const HAND_LOW = -0.6;   // below the longest fingertip
   let handCache = null;
-  const handGeo = () => handCache || (handCache = sdfMesh((x, y, z) => {
-    // the forearm's end is part of the field too, so the hand grows out of it instead of sitting on it
-    const fore = sdCapsule(x, y, z, [0, WRIST_Y + 0.08, 0], [0, WRIST_Y + 0.03, 0], [0.05, 0.048]);
-    return Math.max(smin(fore, handSdf(x, y, z), 0.02), y - (WRIST_Y + 0.035));   // cut flat, hidden inside the forearm
-  }, [-0.07, HAND_LOW, -0.085], [0.07, WRIST_Y + 0.045, 0.1], 0.006));
+  // the hand starts a little inside the forearm's open end (see bodyGeo.forearm), so the two overlap without a lip
+  const HAND_TOP = WRIST_Y + 0.06;
+  const handGeo = () => handCache || (handCache = sdfMesh((x, y, z) => Math.max(handSdf(x, y, z), y - HAND_TOP),
+    [-0.07, HAND_LOW, -0.085], [0.07, HAND_TOP + 0.01, 0.1], 0.006));
   // code-built arms: the hand rides the forearm group, whose origin is the elbow; y0 = palm centre in that group
   function buildHand(skinM, arm, y0) {
     return mesh(handGeo(), skinM, 0, (y0 == null ? -0.47 : y0) + 0.47, 0, arm);
@@ -511,10 +511,24 @@
     }),
     // upper arm and forearm: their round ends share one radius at the elbow, so the bend stays seamless
     upperArm: once(() => taper(0.073, 0.064, -ELBOW_Y)),
-    forearm: once(() => taper(0.064, 0.05, 0.165)),   // ends at the hand's wrist size (the hand grows out of it)
+    // forearm: a round top at the elbow narrowing to an open end at the wrist, which the hand covers. Its end is just
+    // inside the hand's wrist, and the hand's top just inside the forearm, so there's no ball or step at the wrist.
+    forearm: once(() => {
+      const pts = [];
+      for (let i = 0; i <= 8; i++) { const a = i / 8 * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-3, 0.064 * Math.sin(a)), 0.064 * Math.cos(a))); }
+      pts.push(new THREE.Vector2(0.04, WRIST_Y - ELBOW_Y + 0.01));
+      return new THREE.LatheGeometry(pts, 28);
+    }),
     // the whole bare arm as one piece, shoulder to fingertips (for Blender racers, whose elbows bend by skinning)
-    arm: once(() => THREE.BufferGeometryUtils.mergeBufferGeometries([
-      bodyGeo.upperArm().clone(), bodyGeo.forearm().clone().translate(0, ELBOW_Y, 0), handGeo().clone()]
+    // Blender racers' arms bend at the elbow by skinning, so the arm is one continuous tube from a round shoulder to an
+    // open wrist end (no rounded ends meeting at the elbow, which showed as a ball), with the hand grown over its end
+    armTube: once(() => {
+      const pts = [];
+      for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-3, 0.073 * Math.sin(a)), 0.073 * Math.cos(a))); }
+      [[0.073, 0], [0.069, -0.14], [0.064, ELBOW_Y], [0.054, -0.35], [0.04, WRIST_Y + 0.01]].forEach(([r, y]) => pts.push(new THREE.Vector2(r, y)));
+      return new THREE.LatheGeometry(pts, 28);
+    }),
+    arm: once(() => THREE.BufferGeometryUtils.mergeBufferGeometries([bodyGeo.armTube().clone(), handGeo().clone()]
       .map(g => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k); return g; }))),
   };
   // Blender racers exported from the game's templates still carry the old primitive-built shirt and arms. Those pieces,
