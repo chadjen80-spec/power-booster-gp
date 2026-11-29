@@ -960,12 +960,19 @@
       });
       if (!eye) continue;
       const pad = 3, bx0 = eye.x0 - pad, by0 = eye.y0 - pad, bx1 = eye.x1 + pad, by1 = eye.y1 + pad;
+      // also take specks just around the eye (a lid crease, the tip of a lash wing), not the brow further up
+      const ew = eye.x1 - eye.x0, eh = eye.y1 - eye.y0;
+      const nx0 = eye.x0 - ew * 0.06, nx1 = eye.x1 + ew * 0.06, ny0 = eye.y0 - eh * 0.2, ny1 = eye.y1 + eh * 0.1;
       const wipe = new Set();
-      comps.forEach((c, i) => { const cx = c.sx / c.n, cy = c.sy / c.n; if (cx > bx0 && cx < bx1 && cy > by0 && cy < by1) wipe.add(i); });
-      for (let y = Math.max(0, by0); y <= Math.min(H - 1, by1); y++) {
-        for (let xx = Math.max(0, bx0); xx <= Math.min(W - 1, bx1); xx++) {
-          const j = y * W + xx;
-          if (wipe.has(lab[j]) || px[j * 4 + 3] <= 40) px[j * 4 + 3] = 0;   // also the soft edge around it
+      comps.forEach((c, i) => {
+        const cx = c.sx / c.n, cy = c.sy / c.n;
+        if (cx > nx0 && cx < nx1 && cy > ny0 && cy < ny1 && c.x0 >= nx0 && c.x1 <= nx1 && c.y0 >= ny0 && c.y1 <= ny1) wipe.add(i);
+      });
+      wipe.add(comps.indexOf(eye));
+      for (let y = Math.max(0, Math.floor(ny0) - pad); y <= Math.min(H - 1, Math.ceil(ny1) + pad); y++) {
+        for (let xx = Math.max(0, Math.floor(nx0) - pad); xx <= Math.min(W - 1, Math.ceil(nx1) + pad); xx++) {
+          const j = y * W + xx, inEye = xx >= bx0 && xx <= bx1 && y >= by0 && y <= by1;
+          if (wipe.has(lab[j]) || (inEye && px[j * 4 + 3] <= 40)) px[j * 4 + 3] = 0;   // also the soft edge around the eye
         }
       }
       eye.s = s;
