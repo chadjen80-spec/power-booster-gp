@@ -1442,6 +1442,17 @@
           race.particles.emit(1, { pos: p, vel: new V3(-Math.sin(a) * 18, 1, Math.cos(a) * 18), color: 0xe8fbff, life: 0.4, size: [0.8, 0.2], drag: 2 });
         }
       }
+      // Lightning Strike: a cage of bolts crackling round Ruby, reshaped about 14 times a second and flickering
+      if (ult === 'lightning' || (m.boltCage && m.boltCage.visible)) {
+        if (!m.boltCage) { m.boltCage = makeBoltCage(); m.root.add(m.boltCage); }
+        const cage = m.boltCage, u = cage.userData, on = ult === 'lightning';
+        u.fade += ((on ? 1 : 0) - u.fade) * Math.min(1, dt * (on ? 8 : 4));
+        cage.visible = u.fade > 0.02;
+        u.t += dt;
+        if (cage.visible && close && u.t > 0.07) { u.t = 0; rebuildBolts(cage); }
+        const fl = 0.55 + Math.random() * 0.45;
+        u.core.opacity = fl * u.fade; u.glow.opacity = 0.35 * fl * u.fade;
+      }
       if (close && ult === 'lightning') {   // crackling sparks round the rider
         race.particles.emit(3, { pos: m.root.position.clone().add(new V3(0, 1.8, 0)), spread: 10, color: c => c.setHSL(0.14, 1, 0.6 + Math.random() * 0.3),
           life: 0.2, size: [0.6, 0.1], jitter: 3 });
@@ -1841,6 +1852,41 @@
     }
     ring.userData = { kind, items, fade: 0 };
     return ring;
+  }
+  // Lightning Strike: jagged bolts crackling round Ruby, redrawn in new shapes many times a second
+  const boltCore = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const boltGlow = new THREE.MeshBasicMaterial({ color: 0xffd23a, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
+  function jaggedTube(pts, r) {
+    const path = new THREE.CurvePath();
+    for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
+    return new THREE.TubeGeometry(path, pts.length * 2, r, 4, false);
+  }
+  function makeBoltCage() {
+    const cage = new THREE.Group();
+    cage.userData = { t: 1, fade: 0, core: boltCore.clone(), glow: boltGlow.clone() };
+    return cage;
+  }
+  function rebuildBolts(cage) {
+    const u = cage.userData;
+    for (const o of cage.children.slice()) { o.geometry.dispose(); cage.remove(o); }
+    const J = () => (Math.random() - 0.5) * 0.45;
+    const bolts = [];
+    for (let k = 0; k < 3; k++) {   // arcs wrapping round the rider
+      const a0 = Math.random() * Math.PI * 2, span = 1.2 + Math.random() * 1.2, r = 1.6 + Math.random() * 0.6, y0 = 0.4 + Math.random() * 2.4;
+      const pts = [];
+      for (let i = 0; i <= 7; i++) { const a = a0 + span * i / 7; pts.push(new V3(Math.cos(a) * r + J(), y0 + J() * 1.6, Math.sin(a) * r + J())); }
+      bolts.push(pts);
+    }
+    for (let k = 0; k < 2; k++) {   // bolts leaping off the body
+      const a = Math.random() * Math.PI * 2, y = 0.8 + Math.random() * 1.8, out = 2.2 + Math.random() * 0.8;
+      const pts = [];
+      for (let i = 0; i <= 5; i++) { const t = i / 5, rr = 0.35 + (out - 0.35) * t; pts.push(new V3(Math.cos(a) * rr + J() * t, y + J() * 1.4 * t, Math.sin(a) * rr + J() * t)); }
+      bolts.push(pts);
+    }
+    for (const pts of bolts) {
+      cage.add(new THREE.Mesh(jaggedTube(pts, 0.035), u.core));
+      cage.add(new THREE.Mesh(jaggedTube(pts, 0.12), u.glow));
+    }
   }
   function makeVeilAura() {
     if (!veilGeo) {
