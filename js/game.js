@@ -1435,6 +1435,18 @@
         while (this.fireAcc > 0.12) { this.fireAcc -= 0.12; spawnFire(this, m.root.localToWorld(new V3(0, 0, -2.8)), ult === 'ice' ? 'ice' : 'fire'); }
       }
       const close = ult && m.root.position.distanceTo(camera.position) < 150;
+      // Storm Beat whirlwind round Sky, fading in and out with the ultimate
+      if (ult === 'storm' || (m.windVortex && m.windVortex.visible)) {
+        if (!m.windVortex) { m.windVortex = makeWindVortex(); m.root.add(m.windVortex); }
+        const v = m.windVortex, u = v.userData, on = ult === 'storm';
+        u.fade += ((on ? 1 : 0) - u.fade) * Math.min(1, dt * (on ? 6 : 3));
+        v.visible = u.fade > 0.02;
+        v.rotation.y -= dt * 9;   // turns the way the streaks run
+        u.bands.forEach((b, i) => {
+          b.material.map.offset.x -= dt * (1.6 + i * 0.2);
+          b.material.opacity = (0.55 + Math.sin(race.time * 7 + i * 1.7) * 0.15) * u.fade;
+        });
+      }
       if (close && ult === 'storm') {   // ring of wind streaks spinning around the racer
         for (let k = 0; k < 6; k++) {
           const a = race.time * 9 + k * Math.PI / 3, rr = 5 + Math.random() * 6;
@@ -1887,6 +1899,41 @@
       cage.add(new THREE.Mesh(jaggedTube(pts, 0.035), u.core));
       cage.add(new THREE.Mesh(jaggedTube(pts, 0.12), u.glow));
     }
+  }
+  // Storm Beat: a whirlwind round Sky - translucent ribbons of wind spiralling up around the rider, spinning fast
+  let windTex = null;
+  function makeWindVortex() {
+    if (!windTex) {   // streaky band: wispy lines along its length, fading out at both edges
+      const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
+      for (let i = 0; i < 14; i++) {
+        const y = 8 + Math.random() * 48, x = Math.random() * 256, len = 60 + Math.random() * 140, a = 0.25 + Math.random() * 0.6;
+        const gr = g.createLinearGradient(x, 0, x + len, 0);
+        gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr;
+        for (const dx of [0, -256]) g.fillRect(x + dx, y, len, 1.5 + Math.random() * 3);   // wraps round so the band tiles
+      }
+      const edge = g.createLinearGradient(0, 0, 0, 64);   // soft top and bottom
+      edge.addColorStop(0, 'rgba(0,0,0,1)'); edge.addColorStop(0.3, 'rgba(0,0,0,0)'); edge.addColorStop(0.7, 'rgba(0,0,0,0)'); edge.addColorStop(1, 'rgba(0,0,0,1)');
+      g.globalCompositeOperation = 'destination-out'; g.fillStyle = edge; g.fillRect(0, 0, 256, 64);
+      windTex = new THREE.CanvasTexture(c); windTex.wrapS = THREE.RepeatWrapping;
+    }
+    const vortex = new THREE.Group(), bands = [];
+    for (let b = 0; b < 4; b++) {
+      const N = 48, a0 = b * Math.PI / 2, turns = 1.3, w = 0.55, pos = [], uv = [], idx = [];
+      for (let i = 0; i <= N; i++) {
+        const t = i / N, a = a0 + t * turns * Math.PI * 2, r = 1.5 + 0.9 * t, y = 0.05 + 3.3 * t;
+        for (const s of [0, 1]) { pos.push(Math.cos(a) * r, y + (s - 0.5) * w, Math.sin(a) * r); uv.push(t * 2, s); }
+        if (i < N) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
+      const mat = new THREE.MeshBasicMaterial({ map: windTex.clone(), color: b % 2 ? 0xbff4ff : 0xffffff, transparent: true, opacity: 0,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+      mat.map.needsUpdate = true; mat.map.offset.x = Math.random();
+      const band = new THREE.Mesh(geo, mat); vortex.add(band); bands.push(band);
+    }
+    vortex.userData = { bands, fade: 0 };
+    return vortex;
   }
   function makeVeilAura() {
     if (!veilGeo) {
