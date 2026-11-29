@@ -584,23 +584,28 @@
       }
       return null;
     };
-    // does any part of obj poke onto the road or its walls? (vertex test against a spatial hash of the samples)
-    const CELL = 40, CLEAR = W + 3.4, cells = new Map(), vtx = new V3();
+    // does any part of obj poke onto the road or its walls? Each mesh's own bounding box (turned and placed as the mesh
+    // is) is tested against the road samples nearby: a road point closer to the box than the half-width plus the wall,
+    // where the box spans the road's height band, is a hit. Testing the box rather than its corners also catches a tall
+    // tower whose corners are all far below and above an elevated road while its walls cut straight through it.
+    const CELL = 40, CLEAR = W + 3.4, cells = new Map(), inv = new THREE.Matrix4(), lp = new V3(), wb = new THREE.Box3();
     samples.forEach(sm => { const k = Math.floor(sm.p.x / CELL) + ',' + Math.floor(sm.p.z / CELL); (cells.get(k) || cells.set(k, []).get(k)).push(sm); });
     const intrudes = obj => {
       obj.updateMatrixWorld(true);
       let hit = false;
       obj.traverse(m => {
         if (hit || !m.isMesh) return;
-        const pa = m.geometry.attributes.position, step = Math.max(1, Math.floor(pa.count / 60));
-        for (let j = 0; j < pa.count && !hit; j += step) {
-          vtx.fromBufferAttribute(pa, j).applyMatrix4(m.matrixWorld);
-          const cx = Math.floor(vtx.x / CELL), cz = Math.floor(vtx.z / CELL);
-          for (let a = -1; a <= 1 && !hit; a++) for (let b = -1; b <= 1 && !hit; b++) {
-            for (const sm of cells.get((cx + a) + ',' + (cz + b)) || []) {
-              const dx = vtx.x - sm.p.x, dz = vtx.z - sm.p.z;
-              if (dx * dx + dz * dz < CLEAR * CLEAR && vtx.y > sm.p.y - 0.3 && vtx.y < sm.p.y + 12) { hit = true; break; }
-            }
+        const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox();
+        wb.copy(g.boundingBox).applyMatrix4(m.matrixWorld);
+        inv.copy(m.matrixWorld).invert();
+        const x0 = Math.floor((wb.min.x - CLEAR) / CELL), x1 = Math.floor((wb.max.x + CLEAR) / CELL);
+        const z0 = Math.floor((wb.min.z - CLEAR) / CELL), z1 = Math.floor((wb.max.z + CLEAR) / CELL);
+        for (let a = x0; a <= x1 && !hit; a++) for (let b = z0; b <= z1 && !hit; b++) {
+          for (const sm of cells.get(a + ',' + b) || []) {
+            if (wb.max.y < sm.p.y - 0.3 || wb.min.y > sm.p.y + 12) continue;   // wholly below or above this bit of road
+            lp.copy(sm.p).applyMatrix4(inv).clamp(g.boundingBox.min, g.boundingBox.max).applyMatrix4(m.matrixWorld);   // nearest point of the box
+            const dx = lp.x - sm.p.x, dz = lp.z - sm.p.z;
+            if (dx * dx + dz * dz < CLEAR * CLEAR) { hit = true; break; }
           }
         }
       });
@@ -613,7 +618,7 @@
       if (o.userData.overRoad || o.isPoints) continue;
       const r = o.geometry && o.geometry.boundingSphere ? o.geometry.boundingSphere.radius : (o.geometry && (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere.radius)) || 0;
       if (r * Math.max(o.scale.x, o.scale.z) > 150) continue;   // ground, sea, backdrop mountains
-      if (intrudes(o)) group.remove(o);
+      if (intrudes(o)) { group.remove(o); (o.userData.with || []).forEach(p => group.remove(p)); }
     }
     buildStructures(group, { samples, N, W, th, theme: def.theme, name: def.name, nearTrack, blocked, ramps, intrudes });
     group.traverse(o => { if (o.material && o.material.uniforms && o.material.uniforms.fogColor) PB.fx.syncFog(o.material, scene.fog); });
@@ -993,6 +998,7 @@
         group.add(b);
         const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.8, d + 0.6), new THREE.MeshBasicMaterial({ color: cols[(Math.random() * 4) | 0] }));
         top.position.set(sp.x, h - 0.6, sp.z); top.rotation.y = b.rotation.y; group.add(top);
+        b.userData.with = [top];   // a tower dropped for standing on the road takes its roof strip with it
       }
       // neon ring arches over the road
       const ringMats = [new THREE.MeshBasicMaterial({ color: 0x22f0ff }), new THREE.MeshBasicMaterial({ color: 0xff3ad0 })];
