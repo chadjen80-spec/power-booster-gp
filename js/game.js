@@ -1435,6 +1435,24 @@
         while (this.fireAcc > 0.12) { this.fireAcc -= 0.12; spawnFire(this, m.root.localToWorld(new V3(0, 0, -2.8)), ult === 'ice' ? 'ice' : 'fire'); }
       }
       const close = ult && m.root.position.distanceTo(camera.position) < 150;
+      // Wind Glide whirl of leaves round Leaf, with a light green breeze swirling through it
+      if (ult === 'glide' || (m.leafWhirl && m.leafWhirl.visible)) {
+        if (!m.leafWhirl) { m.leafWhirl = makeLeafWhirl(); m.root.add(m.leafWhirl); }
+        const w = m.leafWhirl, u = w.userData, on = ult === 'glide';
+        u.fade += ((on ? 1 : 0) - u.fade) * Math.min(1, dt * (on ? 6 : 3));
+        w.visible = u.fade > 0.02;
+        w.rotation.y += dt * 5;
+        for (const it of u.items) {
+          it.s.position.y = it.y + Math.sin(race.time * 3 + it.a * 3) * 0.35;   // leaves bob up and down as they circle
+          it.s.material.rotation += dt * it.spin;                                 // and tumble
+          it.s.scale.setScalar(it.k * (0.75 + 0.25 * Math.abs(Math.sin(race.time * it.spin * 0.5 + it.a))));   // flipping over
+          it.s.material.opacity = u.fade;
+        }
+      }
+      if (close && ult === 'glide') {
+        this.swirl(m, { n: 3, strands: 3, spin: 5, r: [1.4, 2.3], y: [0.2, 3], up: 1.5, around: 5, life: 0.5, size: [0.5, 0.1],
+          color: c => c.setHSL(0.25 + Math.random() * 0.08, 0.9, 0.7) });
+      }
       // Mega Thruster hologram rings round Nova, with pink and cyan data motes streaming up through them
       if (ult === 'thruster' || (m.cyberRings && m.cyberRings.visible)) {
         if (!m.cyberRings) { m.cyberRings = makeCyberRings(); m.root.add(m.cyberRings); }
@@ -1975,6 +1993,28 @@
     });
     rings.userData = { list, fade: 0 };
     return rings;
+  }
+  // Wind Glide: a whirl of leaves round Leaf - leaf sprites in several greens circling on a wavy ring, each one tumbling
+  let leafTex = null;
+  function makeLeafWhirl() {
+    if (!leafTex) {   // a single leaf: pointed oval with a midrib, white so each sprite can be tinted
+      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+      g.translate(32, 32); g.rotate(-0.6);
+      g.fillStyle = '#fff'; g.beginPath(); g.moveTo(0, -28); g.quadraticCurveTo(20, -6, 0, 28); g.quadraticCurveTo(-20, -6, 0, -28); g.fill();
+      g.strokeStyle = 'rgba(0,60,0,0.45)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -24); g.lineTo(0, 26); g.stroke();
+      leafTex = new THREE.CanvasTexture(c);
+    }
+    const whirl = new THREE.Group(), items = [], n = 16;
+    for (let i = 0; i < n; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: leafTex, transparent: true, opacity: 0, depthWrite: false,
+        color: new THREE.Color().setHSL(0.22 + Math.random() * 0.12, 0.8, 0.45 + Math.random() * 0.2) }));
+      const a = i / n * Math.PI * 2, r = 1.9 + Math.random() * 0.5;
+      s.position.set(Math.cos(a) * r, 0.4 + ((i * 7) % n) / n * 2.8, Math.sin(a) * r);   // scattered up the whirl
+      items.push({ s, a, y: s.position.y, r, spin: (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 4), k: 0.6 + Math.random() * 0.4 });
+      whirl.add(s);
+    }
+    whirl.userData = { items, fade: 0 };
+    return whirl;
   }
   function makeVeilAura() {
     if (!veilGeo) {
