@@ -1409,7 +1409,7 @@
       if (veil !== this.veilShown) {
         this.veilShown = veil;
         m.root.traverse(o => {
-          if (o.isSprite) o.visible = !veil;   // name tag
+          if (o.isSprite && !o.userData.fx) o.visible = !veil;   // name tag (not the veil's own shadow wisps)
           if (!o.isMesh || !o.material) return;
           for (const mt of Array.isArray(o.material) ? o.material : [o.material]) {
             if (veil) { mt.userData.veil = { t: mt.transparent, o: mt.opacity, dw: mt.depthWrite }; mt.transparent = true; mt.depthWrite = false; }
@@ -1429,6 +1429,25 @@
         u.uFade.value += ((veil ? 1 : 0) - u.uFade.value) * Math.min(1, dt * (veil ? 7 : 4));
         u.uTime.value = race.time;
         m.veilAura.visible = u.uFade.value > 0.02;
+      }
+      // ...and circled by wisps of shadow that rise as they turn, each living a short cycle so the ring keeps churning
+      if (veil || (m.shadowWisps && m.shadowWisps.visible)) {
+        if (!m.shadowWisps) { m.shadowWisps = makeShadowWisps(); m.root.add(m.shadowWisps); }
+        const w = m.shadowWisps, u = w.userData;
+        u.fade += ((veil ? 1 : 0) - u.fade) * Math.min(1, dt * (veil ? 6 : 3));
+        w.visible = u.fade > 0.02;
+        const see = this.isPlayer ? 0.7 : 0.45;   // veiled rivals stay hard to spot
+        for (const it of u.items) {
+          const t = (race.time * 0.7 + it.ph) % 1, a = it.a + race.time * 3.2 + t * 1.2;   // t: 0..1 through one rise
+          const life = Math.sin(t * Math.PI), y = 0.2 + t * 3.2, r = it.r * (1 + 0.25 * t);
+          for (const s of [it.smoke, it.rim]) { s.position.set(Math.cos(a) * r, y, Math.sin(a) * r); s.scale.setScalar(it.k * (0.7 + 0.8 * t)); }
+          it.rim.scale.multiplyScalar(1.25);   // violet glow a little wider than the smoke it lights
+          it.smoke.material.opacity = Math.min(1, 1.3 * life) * u.fade * see;
+          it.rim.material.opacity = 0.9 * life * u.fade * see;
+        }
+      }
+      if (veil && m.root.position.distanceTo(camera.position) < 150) {
+        this.swirl(m, { n: 2, strands: 2, spin: 3.2, r: [1.6, 2.4], y: [0.3, 3], up: 2, around: 3, life: 0.6, size: [0.35, 0.05], color: 0xa05aff });
       }
       if (ult === 'flame' || ult === 'ice') {   // drop a fire / ice patch behind the board every 0.12s
         this.fireAcc += dt;
@@ -2015,6 +2034,31 @@
     }
     whirl.userData = { items, fade: 0 };
     return whirl;
+  }
+  // Shadow Veil: wisps of shadow circling Dusk - dark smoky puffs edged with violet, drifting up as they orbit
+  const wispTex = {};
+  function wispTexture(kind) {
+    if (wispTex[kind]) return wispTex[kind];
+    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    if (kind === 'smoke') { gr.addColorStop(0, 'rgba(14,6,26,0.95)'); gr.addColorStop(0.55, 'rgba(30,12,50,0.6)'); gr.addColorStop(1, 'rgba(30,12,50,0)'); }
+    else { gr.addColorStop(0, 'rgba(170,100,255,0.5)'); gr.addColorStop(0.5, 'rgba(120,50,220,0.22)'); gr.addColorStop(1, 'rgba(90,30,200,0)'); }
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;   // keep the smoke truly dark
+    return (wispTex[kind] = tex);
+  }
+  function makeShadowWisps() {
+    const group = new THREE.Group(), items = [], n = 12;
+    for (let i = 0; i < n; i++) {
+      const smoke = new THREE.Sprite(new THREE.SpriteMaterial({ map: wispTexture('smoke'), transparent: true, opacity: 0, depthWrite: false }));
+      const rim = new THREE.Sprite(new THREE.SpriteMaterial({ map: wispTexture('rim'), transparent: true, opacity: 0, depthWrite: false,
+        blending: THREE.AdditiveBlending }));
+      smoke.userData.fx = rim.userData.fx = true;
+      group.add(smoke, rim);
+      items.push({ smoke, rim, a: i / n * Math.PI * 2, ph: Math.random(), r: 2.3 + Math.random() * 0.5, k: 1.2 + Math.random() * 0.8 });   // just outside the black wind shell
+    }
+    group.userData = { items, fade: 0 };
+    return group;
   }
   function makeVeilAura() {
     if (!veilGeo) {
