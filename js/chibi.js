@@ -828,7 +828,7 @@
     }
 
     // hair: flung outward by the turn (with lag), streams back in the wind
-    a.swayV += ((-a.lean * 0.45 - a.sway) * 50 - a.swayV * 6) * dt;
+    a.swayV += ((-a.lean * 0.65 - a.leanV * 0.02 - a.sway) * 50 - a.swayV * 4.5) * dt;
     a.sway += a.swayV * dt;
     const wind = Math.min(Math.abs(p.speed) / 110, 1) * 0.55 + p.stage * 0.12;
     for (const h of m.hair) {
@@ -839,8 +839,8 @@
 
     // wings: beat faster and wider the faster the rider goes (and hard while airborne), slow and small when standing.
     // Each stroke folds the wing back and lifts it, then sweeps it open again.
+    const pace = Math.min(Math.abs(p.speed) / 110, 1);   // 0 standing .. 1 at full speed
     if (m.wings && m.wings.length) {
-      const pace = Math.min(Math.abs(p.speed) / 110, 1);
       const rate = 4 + pace * 9 + p.stage * 0.8 + a.air * 5;   // rad/s of the beat
       a.wingPh = (a.wingPh || 0) + rate * dt;
       const amp = 0.18 + pace * 0.32 + a.air * 0.2;
@@ -857,13 +857,14 @@
     // (amp: how strongly it follows, phase: so neighbouring chains ripple instead of moving as one board).
     if (m.braids) for (const b of m.braids) {
       const amp = b.amp || 1, ph = (b.phase || 0) + b.side;
-      const side = (-a.lean * 0.38 - a.leanV * 0.02) * amp;   // flung outward through a turn (more while the turn changes)
-      const back = (wind * 0.75 + a.air * 0.6) * amp;          // streams back at speed, lifts in the air
+      // flung outward through a turn, harder the faster you go, with an extra whip while the turn changes
+      const side = (-a.lean * (0.55 + pace * 0.35) - a.leanV * 0.045) * amp;
+      const back = (wind * 0.75 + a.air * 0.6 + Math.abs(a.lean) * pace * 0.15) * amp;   // streams back at speed, lifts in the air
       const n = b.segs.length;
       b.segs.forEach((sg, i) => {
-        const k = 80 / (1 + i * 0.5), c = 6.5, up = i ? b.segs[i - 1] : null;
-        const flutter = 0.015 * (0.3 + wind * 1.6);   // ripples more the faster you go
-        const tz = side / n * (0.5 + i * 0.13) - (up ? up.vz * 0.015 : 0) + Math.sin(p.time * 8 + i * 0.8 + ph) * flutter;
+        const k = 70 / (1 + i * 0.55), c = 4.6, up = i ? b.segs[i - 1] : null;   // light damping: swings past and bounces back
+        const flutter = 0.018 * (0.3 + wind * 1.6);   // ripples more the faster you go
+        const tz = side / n * (0.5 + i * 0.16) - (up ? up.vz * 0.03 : 0) + Math.sin(p.time * 8 + i * 0.8 + ph) * flutter;
         const tx = back / n * (0.6 + i * 0.12) - (up ? up.vx * 0.02 : 0) + Math.sin(p.time * 6.3 + i * 0.9 + ph * 1.7) * flutter * wind;   // lower links bend more, so it curves
         sg.vz += ((tz - sg.az) * k - sg.vz * c) * dt; sg.az += sg.vz * dt;
         if (b.side && sg.az * b.side < -0.035) { sg.az = -0.035 * b.side; sg.vz = 0; }   // never swing in through the shoulder
