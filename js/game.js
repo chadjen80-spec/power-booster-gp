@@ -1435,6 +1435,22 @@
         while (this.fireAcc > 0.12) { this.fireAcc -= 0.12; spawnFire(this, m.root.localToWorld(new V3(0, 0, -2.8)), ult === 'ice' ? 'ice' : 'fire'); }
       }
       const close = ult && m.root.position.distanceTo(camera.position) < 150;
+      // Mega Thruster hologram rings round Nova, with pink and cyan data motes streaming up through them
+      if (ult === 'thruster' || (m.cyberRings && m.cyberRings.visible)) {
+        if (!m.cyberRings) { m.cyberRings = makeCyberRings(); m.root.add(m.cyberRings); }
+        const g = m.cyberRings, u = g.userData, on = ult === 'thruster';
+        u.fade += ((on ? 1 : 0) - u.fade) * Math.min(1, dt * (on ? 6 : 3));
+        g.visible = u.fade > 0.02;
+        u.list.forEach((it, i) => {
+          it.ring.rotation.y += dt * it.spin;
+          it.pivot.rotation.y += dt * 0.8 * (i - 1);   // the tilted axes slowly wander, like a gyroscope
+          it.ring.material.opacity = (0.9 + Math.sin(race.time * 11 + i * 2) * 0.1) * u.fade;   // hologram flicker
+        });
+      }
+      if (close && ult === 'thruster') {
+        this.swirl(m, { n: 5, strands: 2, spin: 5, r: [1.2, 2.2], y: [0.2, 3], up: 3, around: 2, life: 0.5, size: [0.45, 0.1],
+          color: c => Math.random() < 0.5 ? c.setHex(0xff4fa8) : c.setHex(0x3dffe0) });
+      }
       // Storm Beat whirlwind round Sky, fading in and out with the ultimate
       if (ult === 'storm' || (m.windVortex && m.windVortex.visible)) {
         if (!m.windVortex) { m.windVortex = makeWindVortex(); m.root.add(m.windVortex); }
@@ -1934,6 +1950,31 @@
     }
     vortex.userData = { bands, fade: 0 };
     return vortex;
+  }
+  // Mega Thruster: neon hologram rings round Nova - three dashed HUD bands, pink and cyan, gyroscoping on tilted axes
+  let cyberTex = null;
+  function makeCyberRings() {
+    if (!cyberTex) {   // dashes of differing length with tick marks, like a sci-fi HUD dial
+      const c = document.createElement('canvas'); c.width = 512; c.height = 32; const g = c.getContext('2d');
+      g.fillStyle = '#fff';
+      let x = 0;
+      while (x < 512) { const len = 10 + Math.random() * 50; g.globalAlpha = 0.6 + Math.random() * 0.4; g.fillRect(x, 10, Math.min(len, 512 - x), 12); x += len + 6 + Math.random() * 14; }
+      g.globalAlpha = 0.9;
+      for (let t = 0; t < 512; t += 16) g.fillRect(t, 0, 2, 6), g.fillRect(t + 8, 26, 2, 6);
+      cyberTex = new THREE.CanvasTexture(c); cyberTex.wrapS = THREE.RepeatWrapping;
+    }
+    const rings = new THREE.Group(), list = [];
+    [[2.0, 0xff3d9a, 0.35, 0], [2.3, 0x22ffd2, -0.5, 1.2], [1.7, 0xc070ff, 0.9, 2.4]].forEach(([r, col, tilt, yaw], i) => {
+      const geo = new THREE.CylinderGeometry(r, r, 0.3, 64, 1, true);
+      const tex = cyberTex.clone(); tex.needsUpdate = true; tex.repeat.x = 2 + i;
+      const mat = new THREE.MeshBasicMaterial({ map: tex, color: col, transparent: true, opacity: 0, side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending, depthWrite: false });
+      const pivot = new THREE.Group(); pivot.position.y = 1.5; pivot.rotation.set(tilt, yaw, 0);
+      const ring = new THREE.Mesh(geo, mat); pivot.add(ring); rings.add(pivot);
+      list.push({ pivot, ring, spin: (i % 2 ? -1 : 1) * (3 + i) });
+    });
+    rings.userData = { list, fade: 0 };
+    return rings;
   }
   function makeVeilAura() {
     if (!veilGeo) {
