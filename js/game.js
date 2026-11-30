@@ -485,6 +485,21 @@
 
   // character grid
   let portraits = {};
+  // Characters with artwork (def.art, def.artFace = [centre x, centre y, square size] of the face in the picture's pixels)
+  // show a crop of it on their card instead of the rendered head
+  async function artPortraits() {
+    await Promise.all(PB.CHARACTERS.filter(c => c.art && c.artFace).map(async c => {
+      try {
+        // onload rather than decode(), which can stall; and never hold up the boot for more than a few seconds
+        const img = new Image();
+        const ok = await new Promise(res => { img.onload = () => res(true); img.onerror = () => res(false); setTimeout(() => res(false), 4000); img.src = c.art; });
+        if (!ok) return;
+        const [cx, cy, s] = c.artFace, out = document.createElement('canvas'); out.width = out.height = 160;
+        out.getContext('2d').drawImage(img, cx - s / 2, cy - s / 2, s, s, 0, 0, 160, 160);
+        portraits[c.id] = out.toDataURL();
+      } catch (e) { console.warn('artwork for ' + c.id + ' could not be loaded', e); }
+    }));
+  }
   function buildCharGrid() {
     const grid = $('char-grid');
     grid.innerHTML = '';
@@ -2755,6 +2770,14 @@
       tb.innerHTML = { 'full ult': 'BOOST<small>Lv.1→4 ★</small>', full: 'BOOST<small>Lv.1→3</small>', part: 'BOOST<small>Lv.1</small>', low: 'BOOST<small>ชาร์จ</small>', on: 'BOOST' }[bstate];
     }
     for (let i = 1; i <= 4; i++) panel.classList.toggle('lv' + i, p.stage === i);
+    // ultimate cut-in: the racer's artwork (def.art) slides in bottom right for the length of Lv.4, out over its last 0.4s
+    const artOn = p.stage === 4 && !!p.def.art && p.stageTimer > 0.4;
+    if (artOn !== hudCache.artOn) {
+      hudCache.artOn = artOn;
+      const art = $('ult-art');
+      if (artOn) { if (art.getAttribute('src') !== p.def.art) art.src = p.def.art; art.classList.remove('out'); art.classList.add('show'); }
+      else if (art.classList.contains('show')) { art.classList.remove('show'); art.classList.add('out'); }
+    }
     // ultimate meter (only for characters that have a Lv.4)
     const ult = p.def.ult && ULTS[p.def.ult];
     panel.classList.toggle('has-ult', !!ult);
@@ -3002,6 +3025,7 @@
     try {
       portraits = PB.renderPortraits();
     } catch (e) { console.warn('portrait render failed', e); }
+    await artPortraits();
     buildCharGrid();
     buildTrackGrid();
     setMenuModel(PB.shop.dress(PB.CHARACTERS[0], PB.shop.skin));

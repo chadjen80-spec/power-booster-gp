@@ -25,7 +25,7 @@
       // black cyber-surfer look: magenta and cyan neon on black, pink-violet jets
       board: 0x0c0c14, boardAccent: 0xff2bd6, boardAccent2: 0x22e6ff, flame: 0xc04dff, neonGlow: 1.6, stats: { speed: 5, accel: 2, handling: 3 } },
     // Mira (was "Sky"): the id stays 'sky' so saved progress and online play keep working; her model is models/mira.glb
-    { id: 'sky', file: 'mira', bangs: 'wispy', ult: 'storm', name: 'Mira', title: 'ดีเจสายลม', skin: 0xfff4f0, hair: 0x6fe0f2, eyes: 0x2a7aff, lashes: true, mark: 'heart',
+    { id: 'sky', file: 'mira', art: 'icons/art/mira.webp', artFace: [650, 520, 860], bangs: 'wispy', ult: 'storm', name: 'Mira', title: 'ดีเจสายลม', skin: 0xfff4f0, hair: 0x6fe0f2, eyes: 0x2a7aff, lashes: true, mark: 'heart',
       style: 'lowtails', acc: 'headphones', skirt: true, shirt: 0xf26a8a, pants: 0xf26a8a, shoes: 0x2a4aaa, accent: 0xffffff,
       // black board with a cyan centre stripe, pink side stripes and rim, blue-pink jets (as in her artwork)
       board: 0x0c0c14, boardAccent: 0x22e6ff, boardAccent2: 0xff4fc8, flame: 0x8a9cff, stats: { speed: 3, accel: 3, handling: 5 } },

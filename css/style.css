@@ -174,6 +174,13 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #070614; c
 .item-name { font-size: 14px; margin-top: 4px; text-shadow: 0 2px 4px #000; }
 
 .hud-br { position: absolute; right: 18px; bottom: 16px; text-align: right; }
+/* ultimate cut-in: the racer's artwork slides in at the bottom right (behind the booster panel) while Lv.4 runs */
+#ult-art { position: absolute; right: -2vh; bottom: -1vh; height: 52vh; max-width: 48vw; object-fit: contain; object-position: right bottom;
+  opacity: 0; transform: translateX(60%); transition: transform .35s cubic-bezier(.2,1.4,.4,1), opacity .25s; filter: drop-shadow(0 0 18px rgba(255,90,210,.55)); }
+#ult-art.show { opacity: 1; transform: none; }
+#ult-art.out { opacity: 0; transform: translateX(30%); transition: transform .4s ease-in, opacity .4s; }
+body.touch #ult-art { height: 36vh; opacity: 0; }
+body.touch #ult-art.show { opacity: .92; }
 .speed { font-family: 'Orbitron', sans-serif; font-weight: 900; font-size: 54px; font-style: italic; text-shadow: 0 2px 8px #000; }
 .speed small { font-size: 16px; margin-left: 4px; opacity: .8; }
 .boost-panel { width: 290px; background: rgba(8,6,28,0.7); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; text-align: left; position: relative; }
