@@ -898,7 +898,7 @@
     a.crouch += (crouchT - a.crouch) * Math.min(1, 8 * dt);
     const L = Math.max(a.lean, 0), R = Math.max(-a.lean, 0);   // left / right turn amounts
 
-    if (m.rig) poseBody(m, p, a, p.mode || 'ride', dt);
+    if (m.rig) { poseBody(m, p, a, p.mode || 'ride', dt); if (m.rig.retarget) applyRetarget(m.rig); }
     else {   // a model without legs to bend: squash the legs to crouch, as before
       m.legs.scale.y = 1 - a.crouch * 0.32;
       m.upper.position.y = m.hipY * (1 - a.crouch * 0.32);
@@ -1088,6 +1088,88 @@
     return { open: tex(oc), shut: tex(sc) };
   }
 
+  // ---------- one-piece models with a Mixamo skeleton (e.g. rigged in Tripo or Mixamo) ----------
+  // Such a model is one skinned mesh on bones named like Mixamo's ("mixamorig:Hips", or plain "Hips"). The game's poses
+  // (poseBody) are written for its own layout - limbs hanging along -Y with identity rest rotations - so here that layout is
+  // rebuilt as invisible proxy joints at the skeleton's joint positions, posed as usual, and every frame each mapped bone
+  // takes its proxy's rotation, corrected by the difference between the two rest poses (e.g. a T-pose arm vs a hanging one).
+  const MIXAMO = { hips: 'Hips', spine: 'Spine', head: 'Head', armL: 'LeftArm', foreL: 'LeftForeArm', armR: 'RightArm', foreR: 'RightForeArm',
+    handL: 'LeftHand', handR: 'RightHand', thighL: 'LeftUpLeg', shinL: 'LeftLeg', footL: 'LeftFoot', thighR: 'RightUpLeg', shinR: 'RightLeg', footR: 'RightFoot' };
+  const boneKey = name => name.replace(/^mixamorig\d*[:_]?/i, '').toLowerCase();
+  function findMixamo(src) {
+    const byKey = new Map();
+    src.traverse(o => { if (o.isBone) byKey.set(boneKey(o.name), o); });
+    const B = {};
+    for (const [k, n] of Object.entries(MIXAMO)) { const b = byKey.get(n.toLowerCase()); if (!b) return null; B[k] = b; }
+    return B;
+  }
+  function rigMixamo(src, rider, B) {
+    rider.updateMatrixWorld(true);
+    const P = b => rider.worldToLocal(b.getWorldPosition(new V3()));   // joint position in rider space
+    const hips = P(B.hips);
+    const legsP = new THREE.Group(); legsP.name = 'LegsProxy'; rider.add(legsP);
+    const pelvis = new THREE.Group(); pelvis.position.set(0, hips.y, 0); legsP.add(pelvis);
+    const legs = [];
+    for (const [s, t, k, f] of [[-1, B.thighR, B.shinR, B.footR], [1, B.thighL, B.shinL, B.footL]]) {
+      const pt = P(t), pk = P(k), pf = P(f);
+      const thigh = new THREE.Group(); thigh.position.set(pt.x, pt.y - hips.y, pt.z - hips.z); pelvis.add(thigh);
+      const a = pt.distanceTo(pk), b = pk.distanceTo(pf);
+      const shin = new THREE.Group(); shin.position.y = -a; thigh.add(shin);
+      const foot = new THREE.Group(); foot.position.y = -b; shin.add(foot);
+      legs.push({ s, thigh, shin, foot, a, b });
+    }
+    const upper = new THREE.Group(); upper.name = 'UpperProxy'; upper.position.set(0, hips.y, 0); rider.add(upper);
+    const at = (parent, b, origin) => { const g = new THREE.Group(); g.position.copy(P(b)).sub(origin); parent.add(g); return g; };
+    const hipsAt = new V3(0, hips.y, 0);
+    const head = at(upper, B.head, hipsAt);
+    const arms = [], fores = [];
+    for (const [arm, fore, hand] of [[B.armR, B.foreR, B.handR], [B.armL, B.foreL, B.handL]]) {
+      const g = at(upper, arm, hipsAt);
+      const fg = new THREE.Group(); fg.position.y = -P(arm).distanceTo(P(fore)); g.add(fg);
+      arms.push(g); fores.push(fg);
+    }
+    rider.updateMatrixWorld(true);
+    // C = (proxy rest)^-1 * A^-1 * (bone rest), A turning "hanging down" onto the bone's rest direction (limbs only)
+    const down = new V3(), dir = new V3(), A = new THREE.Quaternion(), wq = new THREE.Quaternion();
+    const link = (bone, proxy, child) => {
+      const C = proxy.getWorldQuaternion(new THREE.Quaternion()).invert();
+      if (child) {
+        down.set(0, -1, 0).applyQuaternion(proxy.getWorldQuaternion(wq));
+        dir.copy(child.getWorldPosition(new V3())).sub(bone.getWorldPosition(new V3())).normalize();
+        C.multiply(A.setFromUnitVectors(down, dir).invert());
+      }
+      C.multiply(bone.getWorldQuaternion(wq));
+      return { bone, proxy, C };
+    };
+    const links = [link(B.spine, upper), link(B.head, head),
+      link(B.armR, arms[0], B.foreR), link(B.foreR, fores[0], B.handR), link(B.armL, arms[1], B.foreL), link(B.foreL, fores[1], B.handL),
+      link(B.thighR, legs[0].thigh, B.shinR), link(B.shinR, legs[0].shin, B.footR), link(B.footR, legs[0].foot),
+      link(B.thighL, legs[1].thigh, B.shinL), link(B.shinL, legs[1].shin, B.footL), link(B.footL, legs[1].foot)];
+    const depth = o => { let d = 0; while (o.parent) { d++; o = o.parent; } return d; };
+    links.sort((x, y) => depth(x.bone) - depth(y.bone));   // parents before children
+    src.traverse(o => { if (o.isSkinnedMesh) o.frustumCulled = false; });   // bones move it beyond its bind-pose bounds
+    const retarget = {
+      links, hips: B.hips, hipsRest: B.hips.getWorldPosition(new V3()), pelvisRest: pelvis.position.clone(), rider,
+      q: new THREE.Quaternion(), q2: new THREE.Quaternion(), v: new V3(),
+    };
+    retarget.hipsRest = rider.worldToLocal(retarget.hipsRest);
+    return { legs: legsP, upper, head, arms, hipY: hips.y, rig: { pelvis, legs, fores, hip: hips.y, retarget } };
+  }
+  // after poseBody: carry the proxy pose over to the bones
+  function applyRetarget(R) {
+    const T = R.retarget, q = T.q;
+    T.rider.updateMatrixWorld(true);
+    // hips follow the pelvis (crouch, lean), so the whole skeleton drops into the squat
+    const hp = T.v.copy(T.hipsRest).add(R.pelvis.position).sub(T.pelvisRest);
+    T.hips.position.copy(T.hips.parent.worldToLocal(T.rider.localToWorld(hp)));
+    T.hips.updateWorldMatrix(false, true);
+    for (const L of T.links) {
+      L.proxy.getWorldQuaternion(q).multiply(L.C);                                  // the bone's new world rotation
+      L.bone.quaternion.copy(L.bone.parent.getWorldQuaternion(T.q2).invert().multiply(q));
+      L.bone.updateWorldMatrix(false, true);
+    }
+  }
+
   function buildGltfRider(def) {
     const src = def._gltf.clone(true);
     src.traverse(o => {   // drop glTF extras (userData) so nothing exported from the game is mistaken for live data
@@ -1095,6 +1177,20 @@
       (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(m => { m.userData = {}; });
     });
     const rider = new THREE.Group(); rider.name = 'Rider';
+    // a Mixamo-rigged model facing -Z (its left side on -X) is turned round to face +Z like every other racer
+    const mixamo = findMixamo(src);
+    if (mixamo) {
+      // clone(true) copies the bones but leaves each skinned mesh bound to the original skeleton: rebind to the copies
+      const byName = new Map(); src.traverse(o => { if (o.isBone) byName.set(o.name, o); });
+      src.traverse(o => {
+        if (!o.isSkinnedMesh) return;
+        const sk = o.skeleton;
+        o.bind(new THREE.Skeleton(sk.bones.map(b => byName.get(b.name) || b), sk.boneInverses.map(m => m.clone())), o.bindMatrix);
+      });
+      src.updateMatrixWorld(true);
+      if (mixamo.thighL.getWorldPosition(new V3()).x < mixamo.thighR.getWorldPosition(new V3()).x) src.rotation.y = Math.PI;
+      src.updateMatrixWorld(true);
+    }
     // size it so the feet sit on the board and the character is chibi-height, whatever units it was made in
     const box = new THREE.Box3().setFromObject(src), size = box.getSize(new V3());
     const k = size.y > 0 ? RIDER_HEIGHT / size.y : 1;
@@ -1109,14 +1205,14 @@
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       const softMats = mats.map(m => m.isMeshStandardMaterial ? new THREE.MeshStandardMaterial({
         color: m.color, map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, roughness: Math.min(0.85, Math.max(0.4, m.roughness)),
-        metalness: 0, emissive: m.map ? 0x0b0b0b : m.color.clone().multiplyScalar(0.07),
+        metalness: 0, emissive: m.map ? 0x0b0b0b : m.color.clone().multiplyScalar(0.07), vertexColors: m.vertexColors,
         transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, side: m.side }) : m);
       o.material = Array.isArray(o.material) ? softMats : softMats[0];
     });
     smoothTemplateBody(src);
     const find = name => src.getObjectByName(name) || new THREE.Object3D();   // missing part: animate a dummy
     const upper = find('Upper');
-    const head = find('Head');
+    const head = mixamo ? mixamo.head : find('Head');
     // a "Hair" mesh that covers the head is a whole hairdo (e.g. a sculpted wig), not a lock that swings from its root:
     // it belongs to the head (re-attached there, keeping its place, if it was made outside Head) and does not sway
     const wigs = new Set();
@@ -1144,6 +1240,11 @@
       head.userData.face = { mat, open, shut };
     }
     head.userData.braids = rigHangingHair(src, head);
+    if (mixamo) {   // poses drive proxy joints; the head proxy carries the real head's hair, face and braids
+      const r = rigMixamo(src, rider, mixamo);
+      r.head.userData = head.userData;
+      return { rider, legs: r.legs, upper: r.upper, head: r.head, arms: r.arms, wings: [], rig: r.rig, hipY: r.hipY };
+    }
     const legsNode = find('Legs'), arms = [find('ArmR'), find('ArmL')];
     const rig = legsNode.parent ? rigGltfBody(src, legsNode, arms) : null;
     // objects named WingL / WingR flap around their origin (put it where the wing meets the back)
