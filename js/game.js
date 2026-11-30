@@ -1494,10 +1494,10 @@
         const v = m.windVortex, u = v.userData, on = ult === 'storm';
         u.fade += ((on ? 1 : 0) - u.fade) * Math.min(1, dt * (on ? 6 : 3));
         v.visible = u.fade > 0.02;
-        v.rotation.y -= dt * 9;   // turns the way the streaks run
+        v.rotation.z -= dt * 7;   // the tunnel spins about the line of travel
         u.bands.forEach((b, i) => {
-          b.material.map.offset.x -= dt * (1.6 + i * 0.2);
-          b.material.opacity = (0.55 + Math.sin(race.time * 7 + i * 1.7) * 0.15) * u.fade;
+          b.material.map.offset.x -= dt * (3.2 + i * 0.3);   // streaks rush back along the ribbons
+          b.material.opacity = (0.8 + Math.sin(race.time * 7 + i * 1.7) * 0.15) * u.fade;
         });
       }
       if (close && ult === 'storm') {   // ring of wind streaks spinning around the racer
@@ -1970,17 +1970,25 @@
       g.globalCompositeOperation = 'destination-out'; g.fillStyle = edge; g.fillRect(0, 0, 256, 64);
       windTex = new THREE.CanvasTexture(c); windTex.wrapS = THREE.RepeatWrapping;
     }
+    // The whirlwind streams out behind Sky like a slipstream: ribbons corkscrew round the line of travel from just in front
+    // of her to far behind (-Z), flaring wider and fading out toward the tail, and the whole tunnel spins about that line.
     const vortex = new THREE.Group(), bands = [];
+    vortex.position.y = 1.5;   // the tunnel's axis runs through her middle
     for (let b = 0; b < 4; b++) {
-      const N = 48, a0 = b * Math.PI / 2, turns = 1.3, w = 0.55, pos = [], uv = [], idx = [];
+      const N = 64, a0 = b * Math.PI / 2, turns = 1.6, w = 0.6, pos = [], uv = [], col = [], idx = [];
       for (let i = 0; i <= N; i++) {
-        const t = i / N, a = a0 + t * turns * Math.PI * 2, r = 1.5 + 0.9 * t, y = 0.05 + 3.3 * t;
-        for (const s of [0, 1]) { pos.push(Math.cos(a) * r, y + (s - 0.5) * w, Math.sin(a) * r); uv.push(t * 2, s); }
+        const t = i / N, a = a0 + t * turns * Math.PI * 2, r = 1.5 + 1.3 * t, z = 1.2 - 9 * t;
+        const fadeIn = Math.min(1, t / 0.08), fade = fadeIn * Math.pow(1 - t, 1.4);   // soft nose, long fading tail
+        for (const s of [0, 1]) {
+          pos.push(Math.cos(a) * r, Math.sin(a) * r * 0.85, z + (s - 0.5) * w);
+          uv.push(t * 3, s); col.push(fade, fade, fade);   // additive: darker vertices = more see-through
+        }
         if (i < N) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
       }
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
-      const mat = new THREE.MeshBasicMaterial({ map: windTex.clone(), color: b % 2 ? 0xbff4ff : 0xffffff, transparent: true, opacity: 0,
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx);
+      const mat = new THREE.MeshBasicMaterial({ map: windTex.clone(), vertexColors: true, color: b % 2 ? 0xbff4ff : 0xffffff, transparent: true, opacity: 0,
         side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
       mat.map.needsUpdate = true; mat.map.offset.x = Math.random();
       const band = new THREE.Mesh(geo, mat); vortex.add(band); bands.push(band);
