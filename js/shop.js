@@ -90,7 +90,7 @@
     dress(def, skinId) {
       const k = PB.shop.find(skinId);
       if (k.id === 'default') return def;
-      return Object.assign({}, def, { board: k.board, boardAccent: k.boardAccent, flame: k.flame, rainbow: !!k.rainbow, boardSkin: k.id });
+      return Object.assign({}, def, { board: k.board, boardAccent: k.boardAccent, boardAccent2: k.boardAccent2, flame: k.flame, rainbow: !!k.rainbow, boardSkin: k.id });
     },
     // skin for a bot: sometimes a shop skin, so players see what's on sale
     botSkin: () => (Math.random() < 0.4 ? PB.SKINS[1 + Math.floor(Math.random() * (PB.SKINS.length - 1))].id : 'default'),

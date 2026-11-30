@@ -20,9 +20,10 @@
     { id: 'ruby', bangs: 'soft', ult: 'lightning', name: 'Ruby', title: 'จอมเวทแดง', skin: 0xffeadc, hair: 0xd92a2a, eyes: 0x2aa04a, lashes: true,
       style: 'ponytail', acc: 'none', skirt: true, shirt: 0xa01818, pants: 0x5a1010, shoes: 0x3a1a10, accent: 0xffc04a,
       board: 0x8a1a2a, boardAccent: 0xffc04a, flame: 0xff5a3a, stats: { speed: 4, accel: 4, handling: 3 } },
-    { id: 'dusk', bangs: 'swept', ult: 'veil', name: 'Dusk', title: 'ปีศาจรัตติกาล', skin: 0xb07a55, hair: 0x1a1a24, eyes: 0xffb020,
-      style: 'spiky', acc: 'horns', wings: true, shirt: 0x1c1f3a, pants: 0x111322, shoes: 0x2a2a3a, accent: 0x4a9aff,
-      board: 0x14141c, boardAccent: 0x4a9aff, flame: 0x6a8aff, stats: { speed: 5, accel: 2, handling: 3 } },
+    { id: 'dusk', bangs: 'swept', ult: 'veil', name: 'Dusk', title: 'ปีศาจรัตติกาล', skin: 0xb07a55, hair: 0x1a1a24, eyes: 0xb060ff,
+      style: 'spiky', acc: 'horns', wings: true, shirt: 0x14141f, pants: 0x0c0c14, shoes: 0x1a1a26, accent: 0xff2bd6,
+      // black cyber-surfer look: magenta and cyan neon on black, pink-violet jets
+      board: 0x0c0c14, boardAccent: 0xff2bd6, boardAccent2: 0x22e6ff, flame: 0xc04dff, stats: { speed: 5, accel: 2, handling: 3 } },
     { id: 'sky', bangs: 'wispy', ult: 'storm', name: 'Sky', title: 'ดีเจสายลม', skin: 0xfff4f0, hair: 0x6fe0f2, eyes: 0x2a7aff, lashes: true, mark: 'heart',
       style: 'lowtails', acc: 'headphones', skirt: true, shirt: 0xf26a8a, pants: 0xf26a8a, shoes: 0x2a4aaa, accent: 0xffffff,
       board: 0x2a4aaa, boardAccent: 0x6fe0f2, flame: 0x6affff, stats: { speed: 3, accel: 3, handling: 5 } },
@@ -644,11 +645,13 @@
     const deck = mesh(geo, toon(def.board), 0, 0.07, 0, g);
     deck.rotation.x = Math.PI / 2; // nose -> +Z, top face at y ~ 0.13
     // neon stripes
-    const stripeM = basic(def.boardAccent);
+    // (boardAccent2, if set, is a second neon colour for the side stripes, rim and engine rings)
+    const accent2 = def.boardAccent2 || def.boardAccent;
+    const stripeM = basic(def.boardAccent), stripe2M = basic(accent2);
     mesh(new THREE.BoxGeometry(0.12, 0.03, 3.4), stripeM, 0, 0.14, 0.1, g, false);
-    for (const x of [-0.45, 0.45]) mesh(new THREE.BoxGeometry(0.06, 0.03, 2.2), stripeM, x, 0.14, -0.4, g, false);
+    for (const x of [-0.45, 0.45]) mesh(new THREE.BoxGeometry(0.06, 0.03, 2.2), stripe2M, x, 0.14, -0.4, g, false);
     // rim light
-    const rim = mesh(new THREE.TorusGeometry(1, 0.03, 4, 40), glow(def.boardAccent, 0.8), 0, -0.02, 0.1, g, false);
+    const rim = mesh(new THREE.TorusGeometry(1, 0.03, 4, 40), glow(accent2, 0.8), 0, -0.02, 0.1, g, false);
     rim.rotation.x = Math.PI / 2; rim.scale.set(0.74, 2.15, 1);
 
     // twin jet engines
@@ -656,7 +659,7 @@
     for (const x of [-0.4, 0.4]) {
       const eng = mesh(new THREE.CylinderGeometry(0.22, 0.27, 0.8, 14), engM, x, 0.05, -1.75, g);
       eng.rotation.x = Math.PI / 2;
-      mesh(new THREE.TorusGeometry(0.24, 0.05, 6, 16), basic(def.boardAccent), x, 0.05, -2.15, g, false);
+      mesh(new THREE.TorusGeometry(0.24, 0.05, 6, 16), stripe2M, x, 0.05, -2.15, g, false);
       const outer = mesh(new THREE.ConeGeometry(0.22, 1.4, 12, 1, true), glow(def.flame, 0.75), x, 0.05, -2.85, g, false);
       outer.rotation.x = -Math.PI / 2;
       const core = mesh(new THREE.ConeGeometry(0.11, 0.9, 10, 1, true), glow(0xffffff, 0.9), x, 0.05, -2.6, g, false);
@@ -1177,7 +1180,7 @@
       (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(m => { m.userData = {}; });
     });
     const rider = new THREE.Group(); rider.name = 'Rider';
-    // a Mixamo-rigged model facing -Z (its left side on -X) is turned round to face +Z like every other racer
+    // a Mixamo-rigged model is turned to face +Z like every other racer
     const mixamo = findMixamo(src);
     if (mixamo) {
       // clone(true) copies the bones but leaves each skinned mesh bound to the original skeleton: rebind to the copies
@@ -1187,12 +1190,25 @@
         const sk = o.skeleton;
         o.bind(new THREE.Skeleton(sk.bones.map(b => byName.get(b.name) || b), sk.boneInverses.map(m => m.clone())), o.bindMatrix);
       });
+      // turn the model about Y so its right-to-left hip line runs along +X, i.e. it faces +Z (exports may face -Z or +-X)
       src.updateMatrixWorld(true);
-      if (mixamo.thighL.getWorldPosition(new V3()).x < mixamo.thighR.getWorldPosition(new V3()).x) src.rotation.y = Math.PI;
+      const d = mixamo.thighL.getWorldPosition(new V3()).sub(mixamo.thighR.getWorldPosition(new V3()));
+      src.rotation.y = Math.atan2(d.z, d.x);
       src.updateMatrixWorld(true);
     }
-    // size it so the feet sit on the board and the character is chibi-height, whatever units it was made in
-    const box = new THREE.Box3().setFromObject(src), size = box.getSize(new V3());
+    // size it so the feet sit on the board and the character is chibi-height, whatever units it was made in.
+    // A skinned body is measured where its bones actually put it: its raw vertices may sit somewhere else entirely.
+    const box = new THREE.Box3();
+    if (mixamo) {
+      const v = new V3();
+      src.traverse(o => {
+        if (!o.isSkinnedMesh) return;
+        const p = o.geometry.attributes.position;
+        for (let i = 0; i < p.count; i++) box.expandByPoint(o.boneTransform(i, v.fromBufferAttribute(p, i)).applyMatrix4(o.matrixWorld));
+      });
+      src.traverse(o => { if (o.isMesh && !o.isSkinnedMesh) box.expandByObject(o); });
+    } else box.setFromObject(src);
+    const size = box.getSize(new V3());
     const k = size.y > 0 ? RIDER_HEIGHT / size.y : 1;
     src.scale.multiplyScalar(k);
     src.position.set(-(box.min.x + size.x / 2) * k, -box.min.y * k, -(box.min.z + size.z / 2) * k);
