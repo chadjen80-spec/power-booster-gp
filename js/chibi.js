@@ -1244,115 +1244,220 @@
     return chains;
   }
 
-  // Blinking for a model whose eyes are painted into the face texture (e.g. from Tripo): the face part is drawn from the
-  // front, the two irises are found in that picture, and a patch is cut from the face mesh over each eye - the same
-  // triangles, lifted a hair off the skin - textured with closed eyelids in the skin colour found below the eye. The patch
-  // is see-through except while blinking (the usual open/shut map swap in PB.animateRider). Worked out once per model.
+  // Blinking for a model whose eyes are painted into the face texture (e.g. from Tripo). Worked out once per model:
+  //   1. the face part is drawn from the front, unlit, so the picture shows the painted face;
+  //   2. each eye is traced from its iris (the blue/violet blob) outward through everything that is not skin - the
+  //      whites, the dark rim and lashes - kept inside a box around the iris so the brow is left alone;
+  //   3. on that picture the eyes are filled in from the skin around them, a pixel ring at a time, and a closed-lid line
+  //      is drawn along the lower part of each eye, thick in the middle and fine at the corners;
+  //   4. a copy of the face texture takes those pixels wherever its texels land inside an eye (found by drawing the face
+  //      in texture space with each texel's front-picture position as its colour).
+  // While blinking, the face part simply wears the copy (the usual open/shut map swap in PB.animateRider), so the lids
+  // are painted on the skin itself: same shading, no seams.
   let blinkRenderer = null;
-  const blinkCache = new WeakMap();   // face geometry -> { pos (head space), uv, open, shut, eyes } or null
-  function autoBlink(head, def) {
+  const blinkCache = new WeakMap();   // face geometry -> { shut, normal } or null
+  function autoBlink(head) {
     const face = head.userData.facePart;
-    if (!face || !face.material || !face.material.map) return null;
-    const geo = face.geometry;
-    head.updateMatrixWorld(true);
-    const toHead = new THREE.Matrix4().copy(head.matrixWorld).invert(), v = new V3();
-    let data = blinkCache.get(geo);
-    if (data === undefined) { data = buildBlink(face, toHead); blinkCache.set(geo, data); }
-    if (!data) return null;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(data.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(data.uv, 2));
-    g.computeVertexNormals();
-    const mat = new THREE.MeshStandardMaterial({ map: data.open, transparent: true, depthWrite: false, roughness: 0.7, metalness: 0,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    mat.userData.maps = [data.open, data.shut];
-    const lids = new THREE.Mesh(g, mat); lids.name = 'FaceBlink'; lids.renderOrder = 2; lids.userData.keep = true;
-    head.add(lids);
-    return { mat, open: data.open, shut: data.shut };
+    if (!face || !face.material || !face.material.map || !face.material.map.image) return null;
+    let res = blinkCache.get(face.geometry);
+    if (res === undefined) {
+      try { res = buildBlink(face); } catch (e) { console.warn('auto blink:', e); res = null; }
+      blinkCache.set(face.geometry, res);
+    }
+    if (!res) return null;
+    const mat = face.material, open = mat.map, shut = res.shut;
+    if (res.normal) mat.normalMap = res.normal;
+    mat.userData.maps = [open, shut];
+    return { mat, open, shut };
   }
-  function buildBlink(face, toHead) {
-    // the face part in the world (= rider space: +Y up, facing +Z), as drawn by its bones
+  function buildBlink(face) {
     const g = face.geometry, p = g.attributes.position, uv = g.attributes.uv, n = p.count, v = new V3();
     if (!uv) return null;
+    // the face part in the world (= rider space: +Y up, facing +Z), where its bones put it
+    face.updateMatrixWorld(true);
     const P = new Float32Array(n * 3), box = new THREE.Box3();
     for (let i = 0; i < n; i++) { face.boneTransform(i, v.fromBufferAttribute(p, i)).applyMatrix4(face.matrixWorld); v.toArray(P, i * 3); box.expandByPoint(v); }
-    const idx = g.index ? g.index.array : Array.from({ length: n }, (_, i) => i);
-    // draw it from the front, unlit, so the picture shows the painted face exactly
+    const idx = g.index ? Array.from(g.index.array) : Array.from({ length: n }, (_, i) => i);
     const S = 512, x0 = box.min.x, x1 = box.max.x, y0 = box.min.y, y1 = box.max.y;
+    const fx = X => (X - x0) / (x1 - x0) * S, fy = Y => (y1 - Y) / (y1 - y0) * S;   // world -> front picture pixel
+    if (!blinkRenderer) blinkRenderer = new THREE.WebGLRenderer({ alpha: true, preserveDrawingBuffer: true });
+    const R = blinkRenderer;
+    // 1. front picture
     const flat = new THREE.BufferGeometry();
-    flat.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); flat.setAttribute('uv', uv); flat.setIndex(Array.from(idx));
-    const scene = new THREE.Scene();
-    scene.add(new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ map: face.material.map })));
+    flat.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); flat.setAttribute('uv', uv); flat.setIndex(idx);
+    const scene = new THREE.Scene(), front = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ map: face.material.map }));
+    scene.add(front);
     const cam = new THREE.OrthographicCamera(x0, x1, y1, y0, -100, 100); cam.position.set(0, 0, 50); cam.lookAt(0, 0, 0);
-    if (!blinkRenderer) { blinkRenderer = new THREE.WebGLRenderer({ alpha: true, preserveDrawingBuffer: true }); }
-    blinkRenderer.setSize(S, S); blinkRenderer.outputEncoding = THREE.sRGBEncoding; blinkRenderer.setClearColor(0, 0);
-    blinkRenderer.render(scene, cam);
-    const cv = document.createElement('canvas'); cv.width = cv.height = S;
-    const cx = cv.getContext('2d'); cx.drawImage(blinkRenderer.domElement, 0, 0);
-    const px = cx.getImageData(0, 0, S, S).data;
-    flat.dispose();
-    // irises: clusters of blue/violet pixels in the middle band of the face, one each side of the centre line
-    const blue = (i) => { const r = px[i], gg = px[i + 1], b = px[i + 2]; return px[i + 3] > 200 && b > 90 && b > r + 25 && b > gg + 15; };
+    R.setSize(S, S); R.outputEncoding = THREE.sRGBEncoding; R.setClearColor(0, 0); R.setRenderTarget(null);
+    R.render(scene, cam);
+    const fc = document.createElement('canvas'); fc.width = fc.height = S;
+    const fctx = fc.getContext('2d', { willReadFrequently: true }); fctx.drawImage(R.domElement, 0, 0);
+    const img = fctx.getImageData(0, 0, S, S), px = img.data;
+    flat.dispose(); front.material.dispose();
+    const on = j => px[j * 4 + 3] > 200;
+    const skin = j => { const r = px[j * 4], gg = px[j * 4 + 1], b = px[j * 4 + 2]; return r > 105 && r - b > 20 && r >= gg; };
+    const blue = j => { const r = px[j * 4], gg = px[j * 4 + 1], b = px[j * 4 + 2]; return on(j) && b > 90 && b > r + 25 && b > gg + 15; };
+    // irises: the biggest blue/violet blob each side of the centre line, in the middle band of the face
     const lab = new Int32Array(S * S).fill(-1), comps = [];
-    for (let y = Math.floor(S * 0.2); y < S * 0.85; y++) for (let x = 0; x < S; x++) {
-      const j = y * S + x;
-      if (lab[j] >= 0 || !blue(j * 4)) continue;
-      const c = { n: 0, sx: 0, sy: 0, x0: x, x1: x, y0: y, y1: y }, st = [j]; lab[j] = comps.length;
+    const grow = (seed, ok, id, keep) => {   // flood fill from seed over ok(); returns the region's bounds
+      const c = { n: 0, sx: 0, x0: S, x1: 0, y0: S, y1: 0 }, st = [seed]; lab[seed] = id;
       while (st.length) {
         const q = st.pop(), qx = q % S, qy = (q / S) | 0;
-        c.n++; c.sx += qx; c.sy += qy; c.x0 = Math.min(c.x0, qx); c.x1 = Math.max(c.x1, qx); c.y0 = Math.min(c.y0, qy); c.y1 = Math.max(c.y1, qy);
-        for (const d of [-1, 1, -S, S]) { const r = q + d; if (r >= 0 && r < S * S && lab[r] < 0 && Math.abs((r % S) - qx) <= 1 && blue(r * 4)) { lab[r] = comps.length; st.push(r); } }
+        c.n++; c.sx += qx; c.x0 = Math.min(c.x0, qx); c.x1 = Math.max(c.x1, qx); c.y0 = Math.min(c.y0, qy); c.y1 = Math.max(c.y1, qy);
+        if (keep) keep(q);
+        for (const d of [-1, 1, -S, S]) { const r = q + d; if (r >= 0 && r < S * S && lab[r] !== id && Math.abs((r % S) - qx) <= 1 && ok(r)) { lab[r] = id; st.push(r); } }
       }
-      comps.push(c);
+      return c;
+    };
+    for (let y = Math.floor(S * 0.2); y < S * 0.85; y++) for (let x = 0; x < S; x++) {
+      const j = y * S + x;
+      if (lab[j] < 0 && blue(j)) comps.push(grow(j, blue, comps.length));
     }
     const mid = S / 2, pick = s => comps.filter(c => Math.sign(c.sx / c.n - mid) === s && c.n > 40).sort((a, b) => b.n - a.n)[0];
-    const eyes = [pick(-1), pick(1)];
-    if (!eyes[0] || !eyes[1]) return null;
-    // each eye as an ellipse around its iris: anime eyes run well past the iris on both sides (the whites) and a little
-    // above and below it (the lash line and lower rim)
-    const E = eyes.map(c => ({ cx: (c.x0 + c.x1) / 2, cy: (c.y0 + c.y1) / 2, rx: (c.x1 - c.x0) / 2 * 2.0 + 3, ry: (c.y1 - c.y0) / 2 * 1.4 + 3 }));
-    // skin colour: the average of skin-like pixels just below each eye
-    let sr = 0, sg = 0, sb = 0, sn = 0;
-    for (const e of E) for (let y = Math.round(e.cy + e.ry * 1.2); y < e.cy + e.ry * 2; y++) for (let x = Math.round(e.cx - e.rx * 0.6); x < e.cx + e.rx * 0.6; x++) {
-      const i = (y * S + x) * 4;
-      if (px[i + 3] > 200 && px[i] > 120 && px[i] > px[i + 2] + 15) { sr += px[i]; sg += px[i + 1]; sb += px[i + 2]; sn++; }
+    const irises = [pick(-1), pick(1)];
+    if (!irises[0] || !irises[1]) return null;
+    // 2. each eye: from the iris out through everything that is not skin, inside a box around the iris
+    const mask = new Uint8Array(S * S), eyes = [];
+    irises.forEach((c, k) => {
+      const cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2, hw = (c.x1 - c.x0) / 2 + 1, hh = (c.y1 - c.y0) / 2 + 1;
+      const bx0 = cx - hw * 3.2, bx1 = cx + hw * 3.2, by0 = cy - hh * 3.3, by1 = cy + hh * 1.5;
+      const id = 1000 + k, seed = Math.round(cy) * S + Math.round(cx);
+      const inBox = r => { const rx = r % S, ry = (r / S) | 0; return rx >= bx0 && rx <= bx1 && ry >= by0 && ry <= by1; };
+      const e = grow(seed, r => on(r) && inBox(r) && !skin(r), id, q => { mask[q] = 1; });
+      e.k = k; e.cx = cx; e.cy = cy; e.hw = hw; e.hh = hh; eyes.push(e);
+    });
+    // a little wider, to take the soft edge of the outline too
+    const grown = new Uint8Array(mask);
+    for (let pass = 0; pass < 2; pass++) {
+      const src = pass ? grown.slice() : mask;
+      for (let j = 0; j < S * S; j++) if (src[j]) for (const d of [-1, 1, -S, S, -S - 1, -S + 1, S - 1, S + 1]) { const r = j + d; if (r >= 0 && r < S * S && on(r)) grown[r] = 1; }
     }
-    if (!sn) return null;
-    const skin = `rgb(${sr / sn | 0},${sg / sn | 0},${sb / sn | 0})`;
-    // closed lids: skin over the eye, fading out at the edge, with a dark lid line curving down and a flick at the corner
-    const shutCv = document.createElement('canvas'); shutCv.width = shutCv.height = S;
-    const x = shutCv.getContext('2d');
-    for (const [k, e] of E.entries()) {
-      const s = k ? 1 : -1;   // screen left eye is the character's right
-      const gr = x.createRadialGradient(e.cx, e.cy, 0, e.cx, e.cy, 1);
-      gr.addColorStop(0, skin); gr.addColorStop(0.82, skin); gr.addColorStop(1, skin.replace('rgb', 'rgba').replace(')', ',0)'));
-      x.save(); x.translate(e.cx, e.cy); x.scale(e.rx * 1.08, e.ry * 1.12); x.translate(-e.cx, -e.cy);
-      x.fillStyle = gr; x.beginPath(); x.arc(e.cx, e.cy, 1, 0, Math.PI * 2); x.fill(); x.restore();
-      x.strokeStyle = '#1e1426'; x.lineCap = 'round'; x.lineWidth = Math.max(3, e.ry * 0.16);
-      x.beginPath(); x.ellipse(e.cx, e.cy + e.ry * 0.05, e.rx * 0.78, e.ry * 0.32, 0, Math.PI * 0.08, Math.PI * 0.92); x.stroke();
-      const ox = e.cx + s * e.rx * 0.74, oy = e.cy + e.ry * 0.15;   // flick at the outer corner
-      x.lineWidth = Math.max(2, e.ry * 0.1);
-      x.beginPath(); x.moveTo(ox, oy); x.lineTo(ox + s * e.rx * 0.22, oy - e.ry * 0.22); x.stroke();
+    // lid colour: the darkest tenth of each eye's pixels (its lash line)
+    const dark = [];
+    for (let j = 0; j < S * S; j++) if (mask[j]) dark.push(j);
+    dark.sort((a, b) => (px[a * 4] + px[a * 4 + 1] + px[a * 4 + 2]) - (px[b * 4] + px[b * 4 + 1] + px[b * 4 + 2]));
+    let lr = 0, lg = 0, lb = 0; const nd = Math.max(1, dark.length / 10 | 0);
+    for (let i = 0; i < nd; i++) { lr += px[dark[i] * 4]; lg += px[dark[i] * 4 + 1]; lb += px[dark[i] * 4 + 2]; }
+    const lid = `rgb(${lr / nd | 0},${lg / nd | 0},${lb / nd | 0})`;
+    // 3. fill the eyes smoothly from the skin around them: start from the average skin and relax each pixel toward its
+    //    neighbours many times over (a diffusion), with the skin pixels round the edge held fixed; hair, brows and gaps
+    //    next to the eye are left out, so only skin colours flow in
+    const src = new Uint8Array(S * S);
+    for (let j = 0; j < S * S; j++) src[j] = on(j) && !grown[j] && skin(j) ? 1 : 0;
+    const holes = []; let ar = 0, ag = 0, ab = 0, an = 0;
+    for (let j = 0; j < S * S; j++) {
+      if (!grown[j]) continue;
+      holes.push(j);
+      for (const d of [-1, 1, -S, S]) { const q = j + d; if (q >= 0 && q < S * S && src[q]) { ar += px[q * 4]; ag += px[q * 4 + 1]; ab += px[q * 4 + 2]; an++; } }
     }
-    const shut = new THREE.CanvasTexture(shutCv); shut.encoding = THREE.sRGBEncoding;
-    const openCv = document.createElement('canvas'); openCv.width = openCv.height = 4;
-    const open = new THREE.CanvasTexture(openCv);
-    // the patch: front-facing face triangles touching an eye (with margin; the texture is clear beyond the lids), lifted
-    // off the skin. Retopologised faces have big triangles, so "touching" rather than "inside" keeps the edges covered.
-    const inEye = (X, Y) => E.some(e => { const ix = (X - x0) / (x1 - x0) * S, iy = (y1 - Y) / (y1 - y0) * S;
-      return ((ix - e.cx) / (e.rx * 1.6)) ** 2 + ((iy - e.cy) / (e.ry * 1.7)) ** 2 < 1; });
-    const lift = (box.max.y - box.min.y) * 0.004, a = new V3(), b = new V3(), c = new V3(), nn = new V3();
-    const pos = [], uvs = [];
+    if (!an) return null;
+    const F = new Float32Array(S * S * 3);
+    for (let j = 0; j < S * S; j++) { F[j * 3] = px[j * 4]; F[j * 3 + 1] = px[j * 4 + 1]; F[j * 3 + 2] = px[j * 4 + 2]; }
+    for (const j of holes) { F[j * 3] = ar / an; F[j * 3 + 1] = ag / an; F[j * 3 + 2] = ab / an; }
+    for (let it = 0; it < 300; it++) {
+      for (const j of holes) {
+        let r = 0, gg = 0, b = 0, c = 0;
+        for (const d of [-1, 1, -S, S]) { const q = j + d; if (q >= 0 && q < S * S && (src[q] || grown[q])) { r += F[q * 3]; gg += F[q * 3 + 1]; b += F[q * 3 + 2]; c++; } }
+        if (c) { F[j * 3] = r / c; F[j * 3 + 1] = gg / c; F[j * 3 + 2] = b / c; }
+      }
+    }
+    for (const j of holes) { px[j * 4] = F[j * 3]; px[j * 4 + 1] = F[j * 3 + 1]; px[j * 4 + 2] = F[j * 3 + 2]; px[j * 4 + 3] = 255; }
+    fctx.putImageData(img, 0, 0);
+    // closed lids: a thin line through the lower part of each eye, following its shape, a little fuller in the middle;
+    // only across the eye itself (columns near the iris, rows below the brow line), not stray strokes the trace caught
+    fctx.fillStyle = lid;
+    for (const e of eyes) {
+      const lx0 = Math.max(e.x0, Math.round(e.cx - e.hw * 2.5)), lx1 = Math.min(e.x1, Math.round(e.cx + e.hw * 2.5));
+      const ytop = Math.round(e.cy - e.hh * 2.0), w = lx1 - lx0, h = e.hh * 2;
+      for (let x = lx0; x <= lx1; x++) {
+        let top = -1, bot = -1;
+        for (let y = Math.max(e.y0, ytop); y <= e.y1; y++) if (mask[y * S + x]) { if (top < 0) top = y; bot = y; }
+        if (top < 0) continue;
+        const t = (x - lx0) / Math.max(1, w), thick = 0.8 + h * 0.035 * Math.sqrt(Math.sin(Math.PI * t));
+        const y = top + (bot - top) * 0.6;
+        fctx.beginPath(); fctx.arc(x, y, thick, 0, Math.PI * 2); fctx.fill();
+      }
+    }
+    const shutPx = fctx.getImageData(0, 0, S, S).data;
+    // 4. texture space: every texel's front-picture position (and whether its triangle faces the front)
+    const map = face.material.map, W = map.image.width, H = map.image.height;
+    const fpos = [], fuv = [], a = new V3(), b = new V3(), c = new V3(), nn = new V3();
     for (let t = 0; t < idx.length; t += 3) {
       a.fromArray(P, idx[t] * 3); b.fromArray(P, idx[t + 1] * 3); c.fromArray(P, idx[t + 2] * 3);
       nn.subVectors(c, b).cross(v.subVectors(a, b)).normalize();
-      if (nn.z < 0.2 || ![a, b, c].some(q => inEye(q.x, q.y))) continue;
-      for (const q of [a, b, c]) {
-        uvs.push((q.x - x0) / (x1 - x0), (q.y - y0) / (y1 - y0));
-        v.copy(q).addScaledVector(nn, lift).applyMatrix4(toHead); pos.push(v.x, v.y, v.z);
-      }
+      const facing = nn.z > 0.2 ? 1 : 0;
+      for (const [q, vi] of [[a, idx[t]], [b, idx[t + 1]], [c, idx[t + 2]]]) { fpos.push(fx(q.x) / S, fy(q.y) / S, facing); fuv.push(uv.getX(vi), uv.getY(vi)); }
     }
-    if (!pos.length) return null;
-    return { pos, uv: uvs, open, shut, eyes: E };
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3)); tg.setAttribute('uv', new THREE.Float32BufferAttribute(fuv, 2));
+    const tm = new THREE.ShaderMaterial({
+      vertexShader: 'varying vec3 vF; void main(){ vF = position; gl_Position = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0); }',
+      fragmentShader: 'varying vec3 vF; void main(){ gl_FragColor = vec4(vF, 1.0); }', side: THREE.DoubleSide });
+    const tmesh = new THREE.Mesh(tg, tm); tmesh.frustumCulled = false;   // its "positions" are picture coordinates, not 3D
+    const ts = new THREE.Scene(); ts.add(tmesh);
+    const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    R.setRenderTarget(rt); R.setClearColor(0, 0); R.clear(); R.render(ts, cam); R.setRenderTarget(null);
+    const buf = new Float32Array(W * H * 4); R.readRenderTargetPixels(rt, 0, 0, W, H, buf);
+    rt.dispose(); tg.dispose(); tm.dispose();
+    // the copy of the texture, with the eyes' texels taken from the closed-eye picture
+    const tc = document.createElement('canvas'); tc.width = W; tc.height = H;
+    const tctx = tc.getContext('2d'); tctx.drawImage(map.image, 0, 0);
+    const td = tctx.getImageData(0, 0, W, H), tp = td.data;
+    let changed = 0;
+    for (let row = 0; row < H; row++) for (let col = 0; col < W; col++) {
+      const k = ((H - 1 - row) * W + col) * 4;   // render target rows run bottom-up; the texture's top row is v = 0
+      if (buf[k + 3] < 0.5 || buf[k + 2] < 0.5) continue;
+      const sx = Math.min(S - 1, Math.max(0, Math.round(buf[k] * S))), sy = Math.min(S - 1, Math.max(0, Math.round(buf[k + 1] * S))), j = sy * S + sx;
+      if (!grown[j]) continue;
+      const o = (row * W + col) * 4;
+      tp[o] = shutPx[j * 4]; tp[o + 1] = shutPx[j * 4 + 1]; tp[o + 2] = shutPx[j * 4 + 2];
+      changed++;
+    }
+    if (!changed) return null;
+    // Tripo's atlas is cut into many small islands, and the texels just outside a triangle (the island's padding) are
+    // still blended in when the texture is drawn: carry the new colours a few texels out past the islands' edges
+    const done = new Uint8Array(W * H), covered = new Uint8Array(W * H);
+    for (let row = 0; row < H; row++) for (let col = 0; col < W; col++) {
+      const k = ((H - 1 - row) * W + col) * 4;
+      if (buf[k + 3] >= 0.5) covered[row * W + col] = 1;
+    }
+    for (let row = 0; row < H; row++) for (let col = 0; col < W; col++) {
+      const k = ((H - 1 - row) * W + col) * 4;
+      if (buf[k + 3] < 0.5 || buf[k + 2] < 0.5) continue;
+      const sx = Math.min(S - 1, Math.max(0, Math.round(buf[k] * S))), sy = Math.min(S - 1, Math.max(0, Math.round(buf[k + 1] * S)));
+      if (grown[sy * S + sx]) done[row * W + col] = 1;
+    }
+    for (let pass = 0; pass < 4; pass++) {
+      const add = [];
+      for (let t = 0; t < W * H; t++) {
+        if (done[t] || covered[t]) continue;
+        const tx = t % W; let r = 0, gg = 0, b = 0, c = 0;
+        for (const d of [-1, 1, -W, W]) { const q = t + d; if (q >= 0 && q < W * H && Math.abs((q % W) - tx) <= 1 && done[q]) { r += tp[q * 4]; gg += tp[q * 4 + 1]; b += tp[q * 4 + 2]; c++; } }
+        if (c) add.push([t, r / c, gg / c, b / c]);
+      }
+      for (const [t, r, gg, b] of add) { tp[t * 4] = r; tp[t * 4 + 1] = gg; tp[t * 4 + 2] = b; done[t] = 1; }
+    }
+    tctx.putImageData(td, 0, 0);
+    const shut = new THREE.CanvasTexture(tc);
+    shut.flipY = map.flipY; shut.encoding = map.encoding; shut.wrapS = map.wrapS; shut.wrapT = map.wrapT;
+    shut.minFilter = map.minFilter; shut.magFilter = map.magFilter; shut.anisotropy = map.anisotropy;
+    // the normal map carries the painted eyes as relief too, which would show through the closed lids: flatten it there
+    // (the open eyes are painted colour anyway, so they lose nothing that matters)
+    let normal = null;
+    const nm = face.material.normalMap;
+    if (nm && nm.image) {
+      const NW = nm.image.width, NH = nm.image.height, nc = document.createElement('canvas'); nc.width = NW; nc.height = NH;
+      const nctx = nc.getContext('2d'); nctx.drawImage(nm.image, 0, 0);
+      const nd = nctx.getImageData(0, 0, NW, NH), np = nd.data;
+      for (let row = 0; row < NH; row++) for (let col = 0; col < NW; col++) {
+        if (!done[Math.min(H - 1, row * H / NH | 0) * W + Math.min(W - 1, col * W / NW | 0)]) continue;
+        const o = (row * NW + col) * 4; np[o] = 128; np[o + 1] = 128; np[o + 2] = 255;
+      }
+      nctx.putImageData(nd, 0, 0);
+      normal = new THREE.CanvasTexture(nc);
+      normal.flipY = nm.flipY; normal.encoding = nm.encoding; normal.wrapS = nm.wrapS; normal.wrapT = nm.wrapT;
+    }
+    return { shut, normal };
   }
 
   // after poseBody: carry the proxy pose over to the bones
@@ -1453,7 +1558,7 @@
       faceMesh.material = mat; faceMesh.castShadow = false; faceMesh.renderOrder = 2;
       head.userData.face = { mat, open, shut };
     }
-    if (mixamo && !head.userData.face) head.userData.face = autoBlink(head, def);   // eyes painted into the face texture
+    if (mixamo && !head.userData.face) head.userData.face = autoBlink(head);   // eyes painted into the face texture
     head.userData.braids = rigHangingHair(src, head) || (mixamo ? rigSpikyHair(head) : null);
     if (mixamo) {   // poses drive proxy joints; the head proxy carries the real head's hair, face and braids
       const r = rigMixamo(src, rider, mixamo);
