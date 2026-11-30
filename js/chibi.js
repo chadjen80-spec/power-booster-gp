@@ -1200,6 +1200,7 @@
     // the skull: the biggest of the other head parts (tiny bits such as a stray strand are skipped)
     const skull = parts.slice(1).sort((a, b) => b.o.geometry.attributes.position.count - a.o.geometry.attributes.position.count)[0];
     B.head.userData.skullCentre = skull.box.getCenter(new V3());
+    B.head.userData.facePart = skull.o;
   }
 
   // Spiky hair that stands up (nothing hangs below mid-head for rigHangingHair to swing): the hair beyond the skull is
@@ -1241,6 +1242,117 @@
     head.updateMatrixWorld(true);
     skinned.bind(new THREE.Skeleton(bones));
     return chains;
+  }
+
+  // Blinking for a model whose eyes are painted into the face texture (e.g. from Tripo): the face part is drawn from the
+  // front, the two irises are found in that picture, and a patch is cut from the face mesh over each eye - the same
+  // triangles, lifted a hair off the skin - textured with closed eyelids in the skin colour found below the eye. The patch
+  // is see-through except while blinking (the usual open/shut map swap in PB.animateRider). Worked out once per model.
+  let blinkRenderer = null;
+  const blinkCache = new WeakMap();   // face geometry -> { pos (head space), uv, open, shut, eyes } or null
+  function autoBlink(head, def) {
+    const face = head.userData.facePart;
+    if (!face || !face.material || !face.material.map) return null;
+    const geo = face.geometry;
+    head.updateMatrixWorld(true);
+    const toHead = new THREE.Matrix4().copy(head.matrixWorld).invert(), v = new V3();
+    let data = blinkCache.get(geo);
+    if (data === undefined) { data = buildBlink(face, toHead); blinkCache.set(geo, data); }
+    if (!data) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(data.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(data.uv, 2));
+    g.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ map: data.open, transparent: true, depthWrite: false, roughness: 0.7, metalness: 0,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    mat.userData.maps = [data.open, data.shut];
+    const lids = new THREE.Mesh(g, mat); lids.name = 'FaceBlink'; lids.renderOrder = 2; lids.userData.keep = true;
+    head.add(lids);
+    return { mat, open: data.open, shut: data.shut };
+  }
+  function buildBlink(face, toHead) {
+    // the face part in the world (= rider space: +Y up, facing +Z), as drawn by its bones
+    const g = face.geometry, p = g.attributes.position, uv = g.attributes.uv, n = p.count, v = new V3();
+    if (!uv) return null;
+    const P = new Float32Array(n * 3), box = new THREE.Box3();
+    for (let i = 0; i < n; i++) { face.boneTransform(i, v.fromBufferAttribute(p, i)).applyMatrix4(face.matrixWorld); v.toArray(P, i * 3); box.expandByPoint(v); }
+    const idx = g.index ? g.index.array : Array.from({ length: n }, (_, i) => i);
+    // draw it from the front, unlit, so the picture shows the painted face exactly
+    const S = 512, x0 = box.min.x, x1 = box.max.x, y0 = box.min.y, y1 = box.max.y;
+    const flat = new THREE.BufferGeometry();
+    flat.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); flat.setAttribute('uv', uv); flat.setIndex(Array.from(idx));
+    const scene = new THREE.Scene();
+    scene.add(new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ map: face.material.map })));
+    const cam = new THREE.OrthographicCamera(x0, x1, y1, y0, -100, 100); cam.position.set(0, 0, 50); cam.lookAt(0, 0, 0);
+    if (!blinkRenderer) { blinkRenderer = new THREE.WebGLRenderer({ alpha: true, preserveDrawingBuffer: true }); }
+    blinkRenderer.setSize(S, S); blinkRenderer.outputEncoding = THREE.sRGBEncoding; blinkRenderer.setClearColor(0, 0);
+    blinkRenderer.render(scene, cam);
+    const cv = document.createElement('canvas'); cv.width = cv.height = S;
+    const cx = cv.getContext('2d'); cx.drawImage(blinkRenderer.domElement, 0, 0);
+    const px = cx.getImageData(0, 0, S, S).data;
+    flat.dispose();
+    // irises: clusters of blue/violet pixels in the middle band of the face, one each side of the centre line
+    const blue = (i) => { const r = px[i], gg = px[i + 1], b = px[i + 2]; return px[i + 3] > 200 && b > 90 && b > r + 25 && b > gg + 15; };
+    const lab = new Int32Array(S * S).fill(-1), comps = [];
+    for (let y = Math.floor(S * 0.2); y < S * 0.85; y++) for (let x = 0; x < S; x++) {
+      const j = y * S + x;
+      if (lab[j] >= 0 || !blue(j * 4)) continue;
+      const c = { n: 0, sx: 0, sy: 0, x0: x, x1: x, y0: y, y1: y }, st = [j]; lab[j] = comps.length;
+      while (st.length) {
+        const q = st.pop(), qx = q % S, qy = (q / S) | 0;
+        c.n++; c.sx += qx; c.sy += qy; c.x0 = Math.min(c.x0, qx); c.x1 = Math.max(c.x1, qx); c.y0 = Math.min(c.y0, qy); c.y1 = Math.max(c.y1, qy);
+        for (const d of [-1, 1, -S, S]) { const r = q + d; if (r >= 0 && r < S * S && lab[r] < 0 && Math.abs((r % S) - qx) <= 1 && blue(r * 4)) { lab[r] = comps.length; st.push(r); } }
+      }
+      comps.push(c);
+    }
+    const mid = S / 2, pick = s => comps.filter(c => Math.sign(c.sx / c.n - mid) === s && c.n > 40).sort((a, b) => b.n - a.n)[0];
+    const eyes = [pick(-1), pick(1)];
+    if (!eyes[0] || !eyes[1]) return null;
+    // each eye as an ellipse around its iris: anime eyes run well past the iris on both sides (the whites) and a little
+    // above and below it (the lash line and lower rim)
+    const E = eyes.map(c => ({ cx: (c.x0 + c.x1) / 2, cy: (c.y0 + c.y1) / 2, rx: (c.x1 - c.x0) / 2 * 2.0 + 3, ry: (c.y1 - c.y0) / 2 * 1.4 + 3 }));
+    // skin colour: the average of skin-like pixels just below each eye
+    let sr = 0, sg = 0, sb = 0, sn = 0;
+    for (const e of E) for (let y = Math.round(e.cy + e.ry * 1.2); y < e.cy + e.ry * 2; y++) for (let x = Math.round(e.cx - e.rx * 0.6); x < e.cx + e.rx * 0.6; x++) {
+      const i = (y * S + x) * 4;
+      if (px[i + 3] > 200 && px[i] > 120 && px[i] > px[i + 2] + 15) { sr += px[i]; sg += px[i + 1]; sb += px[i + 2]; sn++; }
+    }
+    if (!sn) return null;
+    const skin = `rgb(${sr / sn | 0},${sg / sn | 0},${sb / sn | 0})`;
+    // closed lids: skin over the eye, fading out at the edge, with a dark lid line curving down and a flick at the corner
+    const shutCv = document.createElement('canvas'); shutCv.width = shutCv.height = S;
+    const x = shutCv.getContext('2d');
+    for (const [k, e] of E.entries()) {
+      const s = k ? 1 : -1;   // screen left eye is the character's right
+      const gr = x.createRadialGradient(e.cx, e.cy, 0, e.cx, e.cy, 1);
+      gr.addColorStop(0, skin); gr.addColorStop(0.82, skin); gr.addColorStop(1, skin.replace('rgb', 'rgba').replace(')', ',0)'));
+      x.save(); x.translate(e.cx, e.cy); x.scale(e.rx * 1.08, e.ry * 1.12); x.translate(-e.cx, -e.cy);
+      x.fillStyle = gr; x.beginPath(); x.arc(e.cx, e.cy, 1, 0, Math.PI * 2); x.fill(); x.restore();
+      x.strokeStyle = '#1e1426'; x.lineCap = 'round'; x.lineWidth = Math.max(3, e.ry * 0.16);
+      x.beginPath(); x.ellipse(e.cx, e.cy + e.ry * 0.05, e.rx * 0.78, e.ry * 0.32, 0, Math.PI * 0.08, Math.PI * 0.92); x.stroke();
+      const ox = e.cx + s * e.rx * 0.74, oy = e.cy + e.ry * 0.15;   // flick at the outer corner
+      x.lineWidth = Math.max(2, e.ry * 0.1);
+      x.beginPath(); x.moveTo(ox, oy); x.lineTo(ox + s * e.rx * 0.22, oy - e.ry * 0.22); x.stroke();
+    }
+    const shut = new THREE.CanvasTexture(shutCv); shut.encoding = THREE.sRGBEncoding;
+    const openCv = document.createElement('canvas'); openCv.width = openCv.height = 4;
+    const open = new THREE.CanvasTexture(openCv);
+    // the patch: front-facing face triangles touching an eye (with margin; the texture is clear beyond the lids), lifted
+    // off the skin. Retopologised faces have big triangles, so "touching" rather than "inside" keeps the edges covered.
+    const inEye = (X, Y) => E.some(e => { const ix = (X - x0) / (x1 - x0) * S, iy = (y1 - Y) / (y1 - y0) * S;
+      return ((ix - e.cx) / (e.rx * 1.6)) ** 2 + ((iy - e.cy) / (e.ry * 1.7)) ** 2 < 1; });
+    const lift = (box.max.y - box.min.y) * 0.004, a = new V3(), b = new V3(), c = new V3(), nn = new V3();
+    const pos = [], uvs = [];
+    for (let t = 0; t < idx.length; t += 3) {
+      a.fromArray(P, idx[t] * 3); b.fromArray(P, idx[t + 1] * 3); c.fromArray(P, idx[t + 2] * 3);
+      nn.subVectors(c, b).cross(v.subVectors(a, b)).normalize();
+      if (nn.z < 0.2 || ![a, b, c].some(q => inEye(q.x, q.y))) continue;
+      for (const q of [a, b, c]) {
+        uvs.push((q.x - x0) / (x1 - x0), (q.y - y0) / (y1 - y0));
+        v.copy(q).addScaledVector(nn, lift).applyMatrix4(toHead); pos.push(v.x, v.y, v.z);
+      }
+    }
+    if (!pos.length) return null;
+    return { pos, uv: uvs, open, shut, eyes: E };
   }
 
   // after poseBody: carry the proxy pose over to the bones
@@ -1341,6 +1453,7 @@
       faceMesh.material = mat; faceMesh.castShadow = false; faceMesh.renderOrder = 2;
       head.userData.face = { mat, open, shut };
     }
+    if (mixamo && !head.userData.face) head.userData.face = autoBlink(head, def);   // eyes painted into the face texture
     head.userData.braids = rigHangingHair(src, head) || (mixamo ? rigSpikyHair(head) : null);
     if (mixamo) {   // poses drive proxy joints; the head proxy carries the real head's hair, face and braids
       const r = rigMixamo(src, rider, mixamo);
