@@ -39,7 +39,7 @@ const server = http.createServer((req, res) => {
   if (rel === path.join('models', 'index.json')) {
     fs.readdir(path.join(ROOT, 'models'), (err, names) => {
       res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache' });
-      res.end(JSON.stringify((names || []).filter(n => n.endsWith('.glb'))));
+      res.end(JSON.stringify((names || []).filter(n => n.endsWith('.glb') || n.endsWith('-blink.png'))));   // + hand-drawn closed eyes
     });
     return;
   }

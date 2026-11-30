@@ -23,7 +23,7 @@
     { id: 'dusk', bangs: 'swept', ult: 'veil', name: 'Dusk', title: 'ปีศาจรัตติกาล', skin: 0xb07a55, hair: 0x1a1a24, eyes: 0xb060ff,
       style: 'spiky', acc: 'horns', wings: true, shirt: 0x14141f, pants: 0x0c0c14, shoes: 0x1a1a26, accent: 0xff2bd6,
       // black cyber-surfer look: magenta and cyan neon on black, pink-violet jets
-      board: 0x0c0c14, boardAccent: 0xff2bd6, boardAccent2: 0x22e6ff, flame: 0xc04dff, stats: { speed: 5, accel: 2, handling: 3 } },
+      board: 0x0c0c14, boardAccent: 0xff2bd6, boardAccent2: 0x22e6ff, flame: 0xc04dff, neonGlow: 1.6, stats: { speed: 5, accel: 2, handling: 3 } },
     { id: 'sky', bangs: 'wispy', ult: 'storm', name: 'Sky', title: 'ดีเจสายลม', skin: 0xfff4f0, hair: 0x6fe0f2, eyes: 0x2a7aff, lashes: true, mark: 'heart',
       style: 'lowtails', acc: 'headphones', skirt: true, shirt: 0xf26a8a, pants: 0xf26a8a, shoes: 0x2a4aaa, accent: 0xffffff,
       board: 0x2a4aaa, boardAccent: 0x6fe0f2, flame: 0x6affff, stats: { speed: 3, accel: 3, handling: 5 } },
@@ -989,6 +989,11 @@
       if (!url) return;   // no model for this character: keep the built-in chibi
       try { def._gltf = (await loader.loadAsync(url)).scene; }
       catch (e) { console.warn(`model ${url} could not be loaded, using the built-in chibi`, e); }
+      // models/<id>-blink.png: the face texture redrawn with the eyes closed, worn while blinking (see autoBlink)
+      if (def._gltf && files.includes(def.id + '-blink.png')) {
+        try { def._blinkImg = await new THREE.ImageLoader().loadAsync(`models/${def.id}-blink.png`); }
+        catch (e) { console.warn(`models/${def.id}-blink.png could not be loaded`, e); }
+      }
     }));
   };
 
@@ -1256,12 +1261,23 @@
   // are painted on the skin itself: same shading, no seams.
   let blinkRenderer = null;
   const blinkCache = new WeakMap();   // face geometry -> { shut, normal } or null
-  function autoBlink(head) {
+  // A hand-drawn closed-eye picture, models/<id>-blink.png, replaces the automatic lids: it is the front view of the face
+  // (PB.faceFront(id) draws it, 1024 x 1024) with the eyes painted shut. It is laid onto the face texture the same way.
+  // the front view of a Mixamo racer's face part to paint closed eyes on (a canvas); shut: with the automatic lids drawn in
+  PB.faceFront = function (id, shut) {
+    const def = PB.CHARACTERS.find(c => c.id === id), m = def && def._gltf && PB.buildRacerModel(def);
+    const face = m && m.head.userData.facePart;
+    if (!face) return null;
+    m.rider.position.set(0, 0, 0); m.rider.rotation.set(0, 0, 0); m.root.updateMatrixWorld(true);   // as when it was built
+    return buildBlink(face, null, shut ? 'shut' : true);
+  };
+  function autoBlink(head, def) {
     const face = head.userData.facePart;
     if (!face || !face.material || !face.material.map || !face.material.map.image) return null;
     let res = blinkCache.get(face.geometry);
     if (res === undefined) {
-      try { res = buildBlink(face); } catch (e) { console.warn('auto blink:', e); res = null; }
+      try { res = buildBlink(face, def && def._blinkImg); }
+      catch (e) { console.warn('blink:', e); res = null; }
       blinkCache.set(face.geometry, res);
     }
     if (!res) return null;
@@ -1270,7 +1286,7 @@
     mat.userData.maps = [open, shut];
     return { mat, open, shut };
   }
-  function buildBlink(face) {
+  function buildBlink(face, hand, exportOnly) {
     const g = face.geometry, p = g.attributes.position, uv = g.attributes.uv, n = p.count, v = new V3();
     if (!uv) return null;
     // the face part in the world (= rider space: +Y up, facing +Z), where its bones put it
@@ -1278,7 +1294,7 @@
     const P = new Float32Array(n * 3), box = new THREE.Box3();
     for (let i = 0; i < n; i++) { face.boneTransform(i, v.fromBufferAttribute(p, i)).applyMatrix4(face.matrixWorld); v.toArray(P, i * 3); box.expandByPoint(v); }
     const idx = g.index ? Array.from(g.index.array) : Array.from({ length: n }, (_, i) => i);
-    const S = 512, x0 = box.min.x, x1 = box.max.x, y0 = box.min.y, y1 = box.max.y;
+    const S = hand || exportOnly ? 1024 : 512, x0 = box.min.x, x1 = box.max.x, y0 = box.min.y, y1 = box.max.y;
     const fx = X => (X - x0) / (x1 - x0) * S, fy = Y => (y1 - Y) / (y1 - y0) * S;   // world -> front picture pixel
     if (!blinkRenderer) blinkRenderer = new THREE.WebGLRenderer({ alpha: true, preserveDrawingBuffer: true });
     const R = blinkRenderer;
@@ -1294,6 +1310,23 @@
     const fctx = fc.getContext('2d', { willReadFrequently: true }); fctx.drawImage(R.domElement, 0, 0);
     const img = fctx.getImageData(0, 0, S, S), px = img.data;
     flat.dispose(); front.material.dispose();
+    if (exportOnly === true) return fc;   // the plain front view
+    let grown, shutPx;
+    if (hand) {
+      // a hand-drawn closed-eye picture of the same front view: the eyes are wherever it differs from the face
+      const hc = document.createElement('canvas'); hc.width = hc.height = S;
+      const hx = hc.getContext('2d', { willReadFrequently: true }); hx.drawImage(hand, 0, 0, S, S);
+      shutPx = hx.getImageData(0, 0, S, S).data;
+      const diff = new Uint8Array(S * S);
+      for (let j = 0; j < S * S; j++) {
+        if (px[j * 4 + 3] < 200) continue;
+        if (Math.abs(px[j * 4] - shutPx[j * 4]) + Math.abs(px[j * 4 + 1] - shutPx[j * 4 + 1]) + Math.abs(px[j * 4 + 2] - shutPx[j * 4 + 2]) > 45) diff[j] = 1;
+      }
+      grown = new Uint8Array(diff);
+      for (let j = 0; j < S * S; j++) if (diff[j]) for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+        const x = (j % S) + dx, y = ((j / S) | 0) + dy; if (x >= 0 && x < S && y >= 0 && y < S && px[(y * S + x) * 4 + 3] > 200) grown[y * S + x] = 1;
+      }
+    } else {
     const on = j => px[j * 4 + 3] > 200;
     const skin = j => { const r = px[j * 4], gg = px[j * 4 + 1], b = px[j * 4 + 2]; return r > 105 && r - b > 20 && r >= gg; };
     const blue = j => { const r = px[j * 4], gg = px[j * 4 + 1], b = px[j * 4 + 2]; return on(j) && b > 90 && b > r + 25 && b > gg + 15; };
@@ -1327,7 +1360,7 @@
       e.k = k; e.cx = cx; e.cy = cy; e.hw = hw; e.hh = hh; eyes.push(e);
     });
     // a little wider, to take the soft edge of the outline too
-    const grown = new Uint8Array(mask);
+    grown = new Uint8Array(mask);
     for (let pass = 0; pass < 2; pass++) {
       const src = pass ? grown.slice() : mask;
       for (let j = 0; j < S * S; j++) if (src[j]) for (const d of [-1, 1, -S, S, -S - 1, -S + 1, S - 1, S + 1]) { const r = j + d; if (r >= 0 && r < S * S && on(r)) grown[r] = 1; }
@@ -1354,7 +1387,7 @@
     const F = new Float32Array(S * S * 3);
     for (let j = 0; j < S * S; j++) { F[j * 3] = px[j * 4]; F[j * 3 + 1] = px[j * 4 + 1]; F[j * 3 + 2] = px[j * 4 + 2]; }
     for (const j of holes) { F[j * 3] = ar / an; F[j * 3 + 1] = ag / an; F[j * 3 + 2] = ab / an; }
-    for (let it = 0; it < 300; it++) {
+    for (let it = 0, its = 300 * (S / 512) ** 2; it < its; it++) {   // more passes for a bigger picture
       for (const j of holes) {
         let r = 0, gg = 0, b = 0, c = 0;
         for (const d of [-1, 1, -S, S]) { const q = j + d; if (q >= 0 && q < S * S && (src[q] || grown[q])) { r += F[q * 3]; gg += F[q * 3 + 1]; b += F[q * 3 + 2]; c++; } }
@@ -1378,7 +1411,9 @@
         fctx.beginPath(); fctx.arc(x, y, thick, 0, Math.PI * 2); fctx.fill();
       }
     }
-    const shutPx = fctx.getImageData(0, 0, S, S).data;
+    if (exportOnly === 'shut') return fc;   // the automatic closed eyes, as a starting point to paint over
+    shutPx = fctx.getImageData(0, 0, S, S).data;
+    }
     // 4. texture space: every texel's front-picture position (and whether its triangle faces the front)
     const map = face.material.map, W = map.image.width, H = map.image.height;
     const fpos = [], fuv = [], a = new V3(), b = new V3(), c = new V3(), nn = new V3();
@@ -1475,6 +1510,35 @@
     }
   }
 
+  // the glowing parts of a texture: bright, strongly coloured pixels (neon) kept, everything else black; once per texture
+  const neonCache = new WeakMap();
+  function neonMap(map) {
+    if (neonCache.has(map)) return neonCache.get(map);
+    let out = null;
+    const img = map.image;
+    if (img && img.width) {
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+      let lit = 0;
+      for (let i = 0; i < p.length; i += 4) {
+        const r = p[i], g = p[i + 1], b = p[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        const s = mx ? (mx - mn) / mx : 0, v = mx / 255;
+        // neon: vivid and bright; skin and other warm, soft tones (red well above blue, little saturation) stay dark
+        const k = Math.max(0, Math.min(1, (s - 0.45) / 0.25)) * Math.max(0, Math.min(1, (v - 0.55) / 0.25)) * (b > 90 || g > 150 ? 1 : 0.3);
+        p[i] = r * k; p[i + 1] = g * k; p[i + 2] = b * k; p[i + 3] = 255;
+        if (k > 0.5) lit++;
+      }
+      if (lit > 20) {
+        x.putImageData(d, 0, 0);
+        out = new THREE.CanvasTexture(c);
+        out.flipY = map.flipY; out.encoding = map.encoding; out.wrapS = map.wrapS; out.wrapT = map.wrapT;
+      }
+    }
+    neonCache.set(map, out);
+    return out;
+  }
+
   function buildGltfRider(def) {
     const src = def._gltf.clone(true);
     src.traverse(o => {   // drop glTF extras (userData) so nothing exported from the game is mistaken for live data
@@ -1526,6 +1590,12 @@
         metalness: 0, emissive: m.map ? 0x0b0b0b : m.color.clone().multiplyScalar(0.07), vertexColors: m.vertexColors,
         transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, side: m.side }) : m);
       o.material = Array.isArray(o.material) ? softMats : softMats[0];
+      // def.neonGlow: the neon painted on the model (knee lights, glove lights, suit stripes) glows, so a dark outfit
+      // still reads on dark tracks (and catches the bloom)
+      if (def.neonGlow) softMats.forEach(m => {
+        const em = m.isMeshStandardMaterial && m.map && neonMap(m.map);
+        if (em) { m.emissiveMap = em; m.emissive.set(0xffffff); m.emissiveIntensity = def.neonGlow; }
+      });
     });
     smoothTemplateBody(src);
     if (mixamo) splitMixamoHair(src, mixamo);
@@ -1558,7 +1628,12 @@
       faceMesh.material = mat; faceMesh.castShadow = false; faceMesh.renderOrder = 2;
       head.userData.face = { mat, open, shut };
     }
-    if (mixamo && !head.userData.face) head.userData.face = autoBlink(head);   // eyes painted into the face texture
+    if (mixamo && !head.userData.face) head.userData.face = autoBlink(head, def);   // eyes painted into the face texture
+    if (def.neonGlow && mixamo) {   // the glow is for the outfit: not the face (its eyes would shine through the lids) or hair
+      const unglow = m => { if (m && m.emissiveMap) { m.emissiveMap = null; m.emissive.setHex(0x0b0b0b); m.emissiveIntensity = 1; m.needsUpdate = true; } };
+      if (head.userData.facePart) unglow(head.userData.facePart.material);
+      head.traverse(o => { if (o.isMesh) unglow(o.material); });
+    }
     head.userData.braids = rigHangingHair(src, head) || (mixamo ? rigSpikyHair(head) : null);
     if (mixamo) {   // poses drive proxy joints; the head proxy carries the real head's hair, face and braids
       const r = rigMixamo(src, rider, mixamo);
