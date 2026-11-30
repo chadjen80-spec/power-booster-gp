@@ -967,7 +967,8 @@
         if (b.side && sg.az * b.side < -0.035) { sg.az = -0.035 * b.side; sg.vz = 0; }   // never swing in through the shoulder
         sg.vx += ((tx - sg.ax) * k - sg.vx * c) * dt; sg.ax += sg.vx * dt;
         if (sg.ax < -0.03) { sg.ax = -0.03; sg.vx = 0; }   // nor forward into the back
-        sg.g.rotation.z = sg.az; sg.g.rotation.x = sg.ax;
+        // chains of bones pointing up (spiky hair) bend the same way in the world with the opposite rotation
+        if (b.up) { sg.g.rotation.z = -sg.az; sg.g.rotation.x = -sg.ax; } else { sg.g.rotation.z = sg.az; sg.g.rotation.x = sg.ax; }
       });
     }
   };
@@ -1158,6 +1159,90 @@
     retarget.hipsRest = rider.worldToLocal(retarget.hipsRest);
     return { legs: legsP, upper, head, arms, hipY: hips.y, rig: { pelvis, legs, fores, hip: hips.y, retarget } };
   }
+  // A Mixamo model split into parts (e.g. Tripo's Segment) has every part skinned. The hair is found as the part that
+  // rides the Head bone and reaches highest - there must also be another head part (the face) for this to apply - and is
+  // turned into an ordinary mesh under the Head bone named "Hair", so the usual hair rig makes it sway. The face part's
+  // centre is kept as the skull centre the hair rig measures from.
+  function splitMixamoHair(src, B) {
+    src.updateMatrixWorld(true);
+    const v = new V3(), parts = [];
+    src.traverse(o => {
+      if (!o.isSkinnedMesh) return;
+      const hi = o.skeleton.bones.indexOf(B.head);
+      if (hi < 0) return;
+      const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, p = g.attributes.position;
+      // (the attributes may be interleaved and normalised, so read them through getX..getW; r147 has no getComponent)
+      const I = [si.getX, si.getY, si.getZ, si.getW], W = [sw.getX, sw.getY, sw.getZ, sw.getW];
+      let onHead = 0;
+      for (let i = 0; i < p.count; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (I[k].call(si, i) === hi) w += W[k].call(sw, i);
+        if (w > 0.5) onHead++;
+      }
+      if (onHead < p.count * 0.85) return;
+      const box = new THREE.Box3();
+      for (let i = 0; i < p.count; i++) box.expandByPoint(o.boneTransform(i, v.fromBufferAttribute(p, i)).applyMatrix4(o.matrixWorld));
+      parts.push({ o, box });
+    });
+    if (parts.length < 2) return;
+    parts.sort((a, b) => b.box.max.y - a.box.max.y);
+    const hair = parts[0].o, toHead = new THREE.Matrix4().copy(B.head.matrixWorld).invert();
+    const geo = hair.geometry.clone(), p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      hair.boneTransform(i, v.fromBufferAttribute(p, i)).applyMatrix4(hair.matrixWorld).applyMatrix4(toHead);
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
+    geo.computeVertexNormals(); geo.computeBoundingBox(); geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, hair.material);
+    mesh.name = 'Hair'; mesh.userData.wig = true;   // a whole hairdo: the hair rig sways it, it never swings as one piece
+    B.head.add(mesh); hair.parent.remove(hair);
+    // the skull: the biggest of the other head parts (tiny bits such as a stray strand are skipped)
+    const skull = parts.slice(1).sort((a, b) => b.o.geometry.attributes.position.count - a.o.geometry.attributes.position.count)[0];
+    B.head.userData.skullCentre = skull.box.getCenter(new V3());
+  }
+
+  // Spiky hair that stands up (nothing hangs below mid-head for rigHangingHair to swing): the hair beyond the skull is
+  // skinned to short chains rising from the skull centre, one per slice around the head, so the spikes lean back in the
+  // wind and are flung out through turns, the tips more than the roots.
+  function rigSpikyHair(head) {
+    let mesh = null;
+    head.children.forEach(o => { if (o.isMesh && !o.isSkinnedMesh && /^Hair/i.test(o.name)) mesh = o; });
+    if (!mesh || !head.userData.skullCentre) return null;
+    head.updateMatrixWorld(true);
+    const c = head.worldToLocal(head.userData.skullCentre.clone()), geo = mesh.geometry, p = geo.attributes.position, n = p.count, v = new V3();
+    let R = 0;
+    for (let i = 0; i < n; i++) R = Math.max(R, v.fromBufferAttribute(p, i).distanceTo(c));
+    if (!R) return null;
+    const K = 5, r0 = R * 0.55;   // slices around the head; nothing within r0 of the centre (the scalp) moves
+    const anchor = new THREE.Bone(); anchor.position.copy(c); head.add(anchor);
+    const bones = [anchor], chains = [];
+    for (let k = 0; k < K; k++) {
+      const a = new THREE.Bone(); a.position.copy(c); head.add(a);
+      const b = new THREE.Bone(); b.position.set(0, R * 0.45, 0); a.add(b);
+      bones.push(a, b);
+      chains.push({ side: 0, up: true, phase: k * 1.3, amp: 0.75, segs: [a, b].map(g => ({ g, ax: 0, az: 0, vx: 0, vz: 0 })) });
+    }
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      v.fromBufferAttribute(p, i).sub(c);
+      const d = v.length(), t = smooth01(r0, R * 0.85, d), u = smooth01(R * 0.7, R, d);
+      const s = ((Math.atan2(v.x, v.z) / (Math.PI * 2) + 1) % 1) * K, k0 = Math.floor(s) % K, k1 = (k0 + 1) % K, f = s - Math.floor(s);
+      const w = [[0, 1 - t], [1 + k0 * 2, t * (1 - u) * (1 - f)], [2 + k0 * 2, t * u * (1 - f)], [1 + k1 * 2, t * (1 - u) * f], [2 + k1 * 2, t * u * f]]
+        .sort((x, y) => y[1] - x[1]).slice(0, 4);
+      const sum = w.reduce((q, e) => q + e[1], 0) || 1;
+      w.forEach((e, j) => { si[i * 4 + j] = e[0]; sw[i * 4 + j] = e[1] / sum; });
+    }
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    const skinned = new THREE.SkinnedMesh(geo, mesh.material);
+    skinned.name = mesh.name; skinned.castShadow = mesh.castShadow; skinned.frustumCulled = false;
+    skinned.position.copy(mesh.position); skinned.quaternion.copy(mesh.quaternion); skinned.scale.copy(mesh.scale);
+    head.add(skinned); head.remove(mesh);
+    head.updateMatrixWorld(true);
+    skinned.bind(new THREE.Skeleton(bones));
+    return chains;
+  }
+
   // after poseBody: carry the proxy pose over to the bones
   function applyRetarget(R) {
     const T = R.retarget, q = T.q;
@@ -1226,6 +1311,7 @@
       o.material = Array.isArray(o.material) ? softMats : softMats[0];
     });
     smoothTemplateBody(src);
+    if (mixamo) splitMixamoHair(src, mixamo);
     const find = name => src.getObjectByName(name) || new THREE.Object3D();   // missing part: animate a dummy
     const upper = find('Upper');
     const head = mixamo ? mixamo.head : find('Head');
@@ -1236,7 +1322,7 @@
     const headCentre = new THREE.Box3();
     head.traverse(o => { if (o.isMesh && !/^Hair/i.test(o.name)) headCentre.expandByObject(o); });
     const hc = headCentre.isEmpty() ? head.getWorldPosition(new V3()) : headCentre.getCenter(new V3());
-    src.traverse(o => { if (o.isMesh && /^Hair/i.test(o.name) && new THREE.Box3().setFromObject(o).containsPoint(hc)) wigs.add(o); });
+    src.traverse(o => { if (o.isMesh && /^Hair/i.test(o.name) && (o.userData.wig || new THREE.Box3().setFromObject(o).containsPoint(hc))) wigs.add(o); });
     wigs.forEach(o => { let p = o.parent; while (p && p !== head) p = p.parent; if (!p) head.attach(o); });
     const hair = [];
     src.traverse(o => { if (/^Hair/i.test(o.name) && !wigs.has(o)) hair.push({ g: o, side: Math.sign(o.position.x), w: 1, z: o.rotation.z, x: o.rotation.x }); });
@@ -1255,7 +1341,7 @@
       faceMesh.material = mat; faceMesh.castShadow = false; faceMesh.renderOrder = 2;
       head.userData.face = { mat, open, shut };
     }
-    head.userData.braids = rigHangingHair(src, head);
+    head.userData.braids = rigHangingHair(src, head) || (mixamo ? rigSpikyHair(head) : null);
     if (mixamo) {   // poses drive proxy joints; the head proxy carries the real head's hair, face and braids
       const r = rigMixamo(src, rider, mixamo);
       r.head.userData = head.userData;
@@ -1301,8 +1387,11 @@
     const mesh = hair.o, geo = mesh.geometry;
     let rig = rigCache.get(geo);
     if (rig === undefined) {
-      const hc = skull.isEmpty() ? head.getWorldPosition(new V3()) : skull.getCenter(new V3());
-      rig = computeHairRig(geo, hair.m, H, modelOf(head), hc.applyMatrix4(toModel));
+      const hc = head.userData.skullCentre ? head.userData.skullCentre.clone()
+        : skull.isEmpty() ? head.getWorldPosition(new V3()) : skull.getCenter(new V3());
+      // a skinned model's raw bounds can be anywhere: measure its height from the size it was scaled to instead
+      const h = head.userData.skullCentre ? RIDER_HEIGHT / src.scale.y : H;
+      rig = computeHairRig(geo, hair.m, h, modelOf(head), hc.applyMatrix4(toModel));
       rigCache.set(geo, rig);
     }
     if (!rig) return null;
