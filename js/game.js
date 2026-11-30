@@ -1488,7 +1488,7 @@
         this.swirl(m, { n: 5, strands: 2, spin: 5, r: [1.2, 2.2], y: [0.2, 3], up: 3, around: 2, life: 0.5, size: [0.45, 0.1],
           color: c => Math.random() < 0.5 ? c.setHex(0xff4fa8) : c.setHex(0x3dffe0) });
       }
-      // Storm Beat whirlwind round Sky, fading in and out with the ultimate
+      // Storm Beat whirlwind round Mira, fading in and out with the ultimate
       if (ult === 'storm' || (m.windVortex && m.windVortex.visible)) {
         if (!m.windVortex) { m.windVortex = makeWindVortex(); m.root.add(m.windVortex); }
         const v = m.windVortex, u = v.userData, on = ult === 'storm';
@@ -1953,7 +1953,7 @@
       cage.add(new THREE.Mesh(jaggedTube(pts, 0.12), u.glow));
     }
   }
-  // Storm Beat: a whirlwind round Sky - translucent ribbons of wind spiralling up around the rider, spinning fast
+  // Storm Beat: a whirlwind round Mira - translucent ribbons of wind spiralling up around the rider, spinning fast
   let windTex = null;
   function makeWindVortex() {
     if (!windTex) {   // streaky band: wispy lines along its length, fading out at both edges
@@ -1970,7 +1970,7 @@
       g.globalCompositeOperation = 'destination-out'; g.fillStyle = edge; g.fillRect(0, 0, 256, 64);
       windTex = new THREE.CanvasTexture(c); windTex.wrapS = THREE.RepeatWrapping;
     }
-    // The whirlwind streams out behind Sky like a slipstream: ribbons corkscrew round the line of travel from just in front
+    // The whirlwind streams out behind Mira like a slipstream: ribbons corkscrew round the line of travel from just in front
     // of her to far behind (-Z), flaring wider and fading out toward the tail, and the whole tunnel spins about that line.
     const vortex = new THREE.Group(), bands = [];
     vortex.position.y = 1.5;   // the tunnel's axis runs through her middle
