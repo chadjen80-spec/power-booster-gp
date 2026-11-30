@@ -1195,13 +1195,19 @@
     if (parts.length < 2) return;
     parts.sort((a, b) => b.box.max.y - a.box.max.y);
     const hair = parts[0].o, toHead = new THREE.Matrix4().copy(B.head.matrixWorld).invert();
-    const geo = hair.geometry.clone(), p = geo.attributes.position;
+    const geo = hair.geometry.clone(), p = geo.attributes.position, nr = geo.attributes.normal, w = new V3(), q = new V3();
     for (let i = 0; i < p.count; i++) {
-      hair.boneTransform(i, v.fromBufferAttribute(p, i)).applyMatrix4(hair.matrixWorld).applyMatrix4(toHead);
+      v.fromBufferAttribute(p, i);
+      // normals go through the same transform (as the step from the vertex to a point just along its normal), so the
+      // model's own smooth shading survives instead of being recomputed with hard edges at every UV seam
+      if (nr) { w.fromBufferAttribute(nr, i).multiplyScalar(0.01).add(v); hair.boneTransform(i, w).applyMatrix4(hair.matrixWorld).applyMatrix4(toHead); }
+      hair.boneTransform(i, v).applyMatrix4(hair.matrixWorld).applyMatrix4(toHead);
       p.setXYZ(i, v.x, v.y, v.z);
+      if (nr) { q.subVectors(w, v).normalize(); nr.setXYZ(i, q.x, q.y, q.z); }
     }
     geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
-    geo.computeVertexNormals(); geo.computeBoundingBox(); geo.computeBoundingSphere();
+    if (!nr) geo.computeVertexNormals();
+    geo.computeBoundingBox(); geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, hair.material);
     mesh.name = 'Hair'; mesh.userData.wig = true;   // a whole hairdo: the hair rig sways it, it never swings as one piece
     B.head.add(mesh); hair.parent.remove(hair);
