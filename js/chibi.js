@@ -1643,7 +1643,14 @@
       if (head.userData.facePart) unglow(head.userData.facePart.material);
       head.traverse(o => { if (o.isMesh) unglow(o.material); });
     }
-    head.userData.braids = rigHangingHair(src, head) || (mixamo ? rigSpikyHair(head) : null);
+    // hair that hangs gets swinging chains; hair that stands up (nothing below mid-head) gets the spiky rig instead,
+    // measured from the skull (the HeadSkin/Face pieces, for a game-layout model)
+    if (!head.userData.skullCentre) {
+      const sk = new THREE.Box3();
+      head.traverse(o => { if (o.isMesh && /^(HeadSkin|Face)/i.test(o.name)) sk.expandByObject(o); });
+      if (!sk.isEmpty()) head.userData.skullCentre = sk.getCenter(new V3());
+    }
+    head.userData.braids = rigHangingHair(src, head) || rigSpikyHair(head);
     if (mixamo) {   // poses drive proxy joints; the head proxy carries the real head's hair, face and braids
       const r = rigMixamo(src, rider, mixamo);
       r.head.userData = head.userData;
