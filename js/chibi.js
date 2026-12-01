@@ -1598,9 +1598,12 @@
       // lit Blender materials get the same soft, slightly glossy look as the code-built racers (keeping colour, texture
       // and normal map); unlit ones (e.g. a painted face) stay as they are
       const mats = Array.isArray(o.material) ? o.material : [o.material];
+      // an untextured material with a strong Emission colour in Blender is a neon light: it keeps its glow
+      const lit = m => !m.map && m.emissive && m.emissive.r + m.emissive.g + m.emissive.b > 0.3;
       const softMats = mats.map(m => m.isMeshStandardMaterial ? new THREE.MeshStandardMaterial({
         color: m.color, map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, roughness: Math.min(0.85, Math.max(0.4, m.roughness)),
-        metalness: 0, emissive: m.map ? 0x0b0b0b : m.color.clone().multiplyScalar(0.07), vertexColors: m.vertexColors,
+        metalness: 0, emissive: lit(m) ? m.emissive : m.map ? 0x0b0b0b : m.color.clone().multiplyScalar(0.07),
+        emissiveIntensity: lit(m) ? Math.min(1, m.emissiveIntensity) * (def.neonGlow || 1) : 1, vertexColors: m.vertexColors,
         transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, side: m.side }) : m);
       o.material = Array.isArray(o.material) ? softMats : softMats[0];
       // def.neonGlow: the neon painted on the model (knee lights, glove lights, suit stripes) glows, so a dark outfit
