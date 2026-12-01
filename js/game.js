@@ -212,7 +212,7 @@
     if (state.mode === 'solo') { goScreen('track'); return; }
     if (state.mode === 'boss') { startRace(null, { boss: true }); return; }
     if (state.mode === 'ranked') { goScreen('ranked'); return; }
-    if (PB.net.room) { PB.net.send({ t: 'setChar', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin }); goScreen('lobby'); }
+    if (PB.net.room) { PB.net.send({ t: 'setChar', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, tune: myTune() }); goScreen('lobby'); }
     else goScreen('online');
   });
   $('btn-shop').addEventListener('click', () => { audio.init(); goScreen('shop'); });
@@ -261,7 +261,7 @@
     $('on-msg').textContent = 'กำลังเชื่อมต่อ...';
     try { await PB.net.connect(server); }
     catch (e) { $('on-msg').textContent = `เชื่อมต่อเซิร์ฟเวอร์ ${server} ไม่ได้ (เปิด server.js แล้วหรือยัง?)`; return; }
-    PB.net.send(Object.assign({ name, char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin }, msg));
+    PB.net.send(Object.assign({ name, char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, tune: myTune() }, msg));
   }
   $('btn-create').addEventListener('click', () => connectAnd({ t: 'create' }));
   $('btn-join').addEventListener('click', () => {
@@ -291,7 +291,7 @@
     const slots = room.players.map(p => {
       const c = PB.CHARACTERS.find(x => x.id === p.char) || PB.CHARACTERS[0];
       return `<li class="${p.id === PB.net.id ? 'me' : ''}"><img src="${portraits[c.id] || ''}" alt="">` +
-        `<div><div class="nm">${p.id === room.host ? '👑 ' : ''}${esc(p.name)}</div><div class="sub">${c.name}${p.id === PB.net.id ? ' • คุณ' : ''}</div></div></li>`;
+        `<div><div class="nm">${p.id === room.host ? '👑 ' : ''}${esc(p.name)}</div><div class="sub">${c.name}${p.tune ? ' • ⚙ ' + p.tune.speed + '/' + p.tune.accel + '/' + p.tune.handling : ''}${p.id === PB.net.id ? ' • คุณ' : ''}</div></div></li>`;
     });
     for (let i = room.players.length; i < 8; i++) slots.push('<li class="empty">🤖 บอท AI</li>');
     $('lb-players').innerHTML = slots.join('');
@@ -299,7 +299,7 @@
     $('lb-track').disabled = $('lb-diff').disabled = $('lb-items').disabled = !host;
     $('lb-start').classList.toggle('hidden', !host);
     $('lb-start').disabled = room.racing;
-    $('lb-wait').textContent = room.racing ? 'ห้องนี้กำลังแข่งอยู่... รอหัวห้องพากลับล็อบบี้' : host ? 'คุณเป็นหัวห้อง เลือกด่านแล้วกดเริ่มแข่งได้เลย' : 'รอหัวห้องกดเริ่มแข่ง...';
+    $('lb-wait').textContent = (state.tuneRefused ? '⚠ เซิร์ฟเวอร์ไม่รับค่าสถานะที่ปรับ จะแข่งด้วยค่ามาตรฐาน • ' : '') + (room.racing ? 'ห้องนี้กำลังแข่งอยู่... รอหัวห้องพากลับล็อบบี้' : host ? 'คุณเป็นหัวห้อง เลือกด่านแล้วกดเริ่มแข่งได้เลย' : 'รอหัวห้องกดเริ่มแข่ง...');
   }
 
   // ---------------- invite links ----------------
@@ -427,6 +427,8 @@
     if (state.screen === 'online') goScreen('lobby');
     else if (state.screen === 'lobby') renderLobby();
   });
+  // the server refused our stat tuning (it breaks the rules): we race with the racer's own stats, and the lobby says so
+  net.on('tuneRefused', () => { state.tuneRefused = true; if (state.screen === 'lobby') renderLobby(); });
   net.on('error', m => {
     if (state.screen === 'ranked') { rk.queued = false; $('rk-msg').textContent = m.msg; renderRanked(); }
     else $('on-msg').textContent = m.msg;
@@ -519,11 +521,57 @@
     $('char-title').textContent = c.title;
     const u = c.ult && ULTS[c.ult];
     $('char-ult').innerHTML = u ? `★ ท่าไม้ตาย Lv.4: <b>${u.name}</b> — ${u.desc}` : 'ท่าไม้ตาย Lv.4: ยังไม่มี (เร็วๆ นี้)';
-    $('st-speed').style.width = c.stats.speed * 20 + '%';
-    $('st-accel').style.width = c.stats.accel * 20 + '%';
-    $('st-handling').style.width = c.stats.handling * 20 + '%';
+    showStats(c);
     setMenuModel(PB.shop.dress(c, PB.shop.skin));
   }
+
+  // ---------------- stat tuning: a fixed budget of points per racer ----------------
+  // The budget is the sum of the racer's own stats. Points can be moved between speed / accel / handling, each staying
+  // 1..5 and at most TUNE_SPAN away from the racer's own value: a racer can lean further into a style, never get more in total.
+  const TUNE_KEY = 'pb.tune', STAT_KEYS = ['speed', 'accel', 'handling'], TUNE_SPAN = 2;
+  const tunes = (() => { try { return JSON.parse(localStorage.getItem(TUNE_KEY)) || {}; } catch (e) { return {}; } })();
+  const saveTunes = () => { try { localStorage.setItem(TUNE_KEY, JSON.stringify(tunes)); } catch (e) { /* storage unavailable */ } };
+  const statSum = s => STAT_KEYS.reduce((n, k) => n + s[k], 0);
+  const tuneLo = (c, k) => Math.max(1, c.stats[k] - TUNE_SPAN), tuneHi = (c, k) => Math.min(5, c.stats[k] + TUNE_SPAN);
+  const tuneOk = (c, s) => STAT_KEYS.every(k => Number.isInteger(s[k]) && s[k] >= tuneLo(c, k) && s[k] <= tuneHi(c, k)) && statSum(s) <= statSum(c.stats);
+  // the stats this player races with: their saved tuning when it is within the rules, otherwise the racer's own
+  function tunedStats(c) {
+    const t = tunes[c.id];
+    return t && tuneOk(c, t) ? { speed: t.speed, accel: t.accel, handling: t.handling } : Object.assign({}, c.stats);
+  }
+  // what goes to the server with our character: the tuning, or null when racing with the racer's own stats.
+  // The server checks it against the same rules and puts its verdict in the starting grid (Ranked always gets null).
+  function myTune() { state.tuneRefused = false; const c = PB.CHARACTERS[state.charIdx]; return tunes[c.id] ? tunedStats(c) : null; }
+  // Ranked races use every racer's own stats, so the tuning is shown but locked there
+  const tuneLocked = () => state.mode === 'ranked';
+  function showStats(c) {
+    const locked = tuneLocked(), s = locked ? Object.assign({}, c.stats) : tunedStats(c), left = statSum(c.stats) - statSum(s);
+    STAT_KEYS.forEach(k => {
+      const bar = $('st-' + k), row = bar.closest('.stat');
+      bar.style.width = s[k] * 20 + '%';
+      bar.parentNode.style.setProperty('--base', c.stats[k]);   // a tick marks the racer's own value
+      row.querySelector('[data-d="-1"]').disabled = locked || s[k] <= tuneLo(c, k);
+      row.querySelector('[data-d="1"]').disabled = locked || s[k] >= tuneHi(c, k) || left <= 0;
+      row.classList.toggle('up', s[k] > c.stats[k]);
+      row.classList.toggle('down', s[k] < c.stats[k]);
+    });
+    $('tune-left').innerHTML = locked ? '🔒 Ranked ใช้ค่ามาตรฐานของตัวละคร'
+      : left > 0 ? `แต้มเหลือ <b>${left}</b> — กด + เพื่อใช้`
+      : `แต้มรวม <b>${statSum(c.stats)}</b> • ย้ายแต้มได้ไม่เกิน ±${TUNE_SPAN} ต่อค่า`;
+    $('btn-tune-reset').disabled = locked || !tunes[c.id];
+  }
+  document.querySelectorAll('#scr-char .stat').forEach(row => row.querySelectorAll('.tn').forEach(b => b.addEventListener('click', () => {
+    if (tuneLocked()) return;
+    const c = PB.CHARACTERS[state.charIdx], s = tunedStats(c);
+    s[row.dataset.stat] += +b.dataset.d;
+    if (!tuneOk(c, s)) return;
+    if (STAT_KEYS.every(k => s[k] === c.stats[k])) delete tunes[c.id]; else tunes[c.id] = s;
+    saveTunes(); audio.sfx('select'); showStats(c);
+  })));
+  $('btn-tune-reset').addEventListener('click', () => {
+    const c = PB.CHARACTERS[state.charIdx];
+    delete tunes[c.id]; saveTunes(); audio.sfx('select'); showStats(c);
+  });
 
   // ---------------- shop ----------------
   // the showroom model wears whichever skin is picked in the grid, so it can be tried before buying
@@ -573,7 +621,7 @@
     audio.sfx('finish');
     pickSkin(id);
     $('shop-msg').textContent = 'ใส่สกินแล้ว!';
-    if (PB.net.room) PB.net.send({ t: 'setChar', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin });
+    if (PB.net.room) PB.net.send({ t: 'setChar', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, tune: myTune() });
   });
 
   // ---------------- daily missions + season pass ----------------
@@ -2395,11 +2443,15 @@
     }
     const myId = race.online ? PB.net.id : 'me';
     grid.forEach((g, i) => {
-      const def = PB.shop.dress(PB.CHARACTERS.find(c => c.id === g.char) || PB.CHARACTERS[0], g.skin);
+      const ch = PB.CHARACTERS.find(c => c.id === g.char) || PB.CHARACTERS[0];
       const row = Math.floor(i / 2), col = i % 2;
       const idx = track.N - 4 - row * 5;
       const lat = opts.boss ? 0 : (col ? -1 : 1) * track.W * 0.4 + (row % 2 ? 1.5 : -1.5);
       const mine = g.id === myId;
+      // stat tuning: offline our own racer uses the saved tuning; online every racer uses the server's verdict
+      // (g.tune: checked against the rules, always null in Ranked), so a tuning the server refused never races
+      const stats = race.online ? (g.tune || ch.stats) : mine ? tunedStats(ch) : ch.stats;
+      const def = Object.assign({}, PB.shop.dress(ch, g.skin), { stats: Object.assign({}, stats) });
       const r = new Racer(def, mine, track, idx, lat, scene, state.diff,
         { ctrl: mine ? 'local' : g.bot ? 'bot' : 'remote', netId: g.id, name: (g.tier ? g.tier + ' ' : '') + (g.name || def.name) });
       r.lap = 0;
@@ -2770,13 +2822,15 @@
       tb.innerHTML = { 'full ult': 'BOOST<small>Lv.1→4 ★</small>', full: 'BOOST<small>Lv.1→3</small>', part: 'BOOST<small>Lv.1</small>', low: 'BOOST<small>ชาร์จ</small>', on: 'BOOST' }[bstate];
     }
     for (let i = 1; i <= 4; i++) panel.classList.toggle('lv' + i, p.stage === i);
-    // ultimate cut-in: the racer's artwork (def.art) slides in bottom right for the length of Lv.4, out over its last 0.4s
-    const artOn = p.stage === 4 && !!p.def.art && p.stageTimer > 0.4;
+    // ultimate cut-in: when Lv.4 starts, the racer's artwork (def.art) plays once: in from the right, hold, out to the right
+    const artOn = p.stage === 4 && !!p.def.art;
     if (artOn !== hudCache.artOn) {
       hudCache.artOn = artOn;
       const art = $('ult-art');
-      if (artOn) { if (art.getAttribute('src') !== p.def.art) art.src = p.def.art; art.classList.remove('out'); art.classList.add('show'); }
-      else if (art.classList.contains('show')) { art.classList.remove('show'); art.classList.add('out'); }
+      if (artOn) {
+        if (art.getAttribute('src') !== p.def.art) art.src = p.def.art;
+        art.classList.remove('play'); void art.offsetWidth; art.classList.add('play');   // restart the animation
+      }
     }
     // ultimate meter (only for characters that have a Lv.4)
     const ult = p.def.ult && ULTS[p.def.ult];

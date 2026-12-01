@@ -70,12 +70,44 @@ const LAN = Object.values(os.networkInterfaces()).flat().filter(a => a && a.fami
 
 function roomInfo(room) {
   return { t: 'room', code: room.code, host: room.host, racing: room.racing, track: room.track, diff: room.diff, items: room.items !== false, lan: LAN,
-    players: room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin })) };
+    players: room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, tune: room.ranked ? null : p.tune || null })) };
 }
 function cleanName(n) { return String(n || '').replace(/[<>&"]/g, '').trim().slice(0, 14) || 'Player'; }
 function cleanChar(c) { return CHAR_IDS.includes(c) ? c : CHAR_IDS[0]; }
+// ---------- stat tuning ----------
+// Each racer has a fixed budget: the sum of their own stats. A player may move points between speed / accel / handling,
+// each staying 1..5 and at most TUNE_SPAN from the racer's own value (the same rules as js/game.js). The racers' own stats
+// are read from js/chibi.js, so there is one list to keep up to date.
+const TUNE_SPAN = 2, STAT_KEYS = ['speed', 'accel', 'handling'];
+const CHAR_STATS = {};
+try {
+  const src = fs.readFileSync(path.join(ROOT, 'js', 'chibi.js'), 'utf8');
+  for (const m of src.matchAll(/\{ id: '(\w+)'[^\n]*\n(?:[^\n]*\n)*?[^\n]*stats: \{ speed: (\d), accel: (\d), handling: (\d) \}/g))
+    CHAR_STATS[m[1]] = { speed: +m[2], accel: +m[3], handling: +m[4] };
+} catch (e) { console.error('[tune] could not read js/chibi.js', e); }
+if (CHAR_IDS.some(id => !CHAR_STATS[id])) console.warn('[tune] stats missing for', CHAR_IDS.filter(id => !CHAR_STATS[id]).join(', '), '- their tuning is refused');
+// the tuning a player may race with, or null (the racer's own stats) when there is none or it breaks the rules
+function cleanTune(char, t) {
+  const base = CHAR_STATS[char];
+  if (!base || !t || typeof t !== 'object') return null;
+  const s = {}; let sum = 0, baseSum = 0;
+  for (const k of STAT_KEYS) {
+    const v = t[k];
+    if (!Number.isInteger(v) || v < Math.max(1, base[k] - TUNE_SPAN) || v > Math.min(5, base[k] + TUNE_SPAN)) return null;
+    s[k] = v; sum += v; baseSum += base[k];
+  }
+  if (sum > baseSum || STAT_KEYS.every(k => s[k] === base[k])) return null;
+  return s;
+}
 // shop skin id; the client falls back to the character's own colors for ids it doesn't know
 function cleanSkin(s) { return /^[a-z0-9_]{1,24}$/.test(s) ? s : 'default'; }
+
+// a player joining or creating a room; a tuning that breaks the rules is dropped and the player told
+function newPlayer(ws, m) {
+  const char = cleanChar(m.char), tune = cleanTune(char, m.tune);
+  if (m.tune && !tune) send(ws, { t: 'tuneRefused' });
+  return { id: ws.id, ws, name: cleanName(m.name), char, skin: cleanSkin(m.skin), tune };
+}
 
 function leave(ws) {
   const room = ws.room;
@@ -96,7 +128,8 @@ function leave(ws) {
 // humans + bots up to 8, shuffled starting grid; bots take characters nobody picked first
 function startRace(room) {
   room.racing = true;
-  const grid = room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, tier: p.tier, bot: false }));
+  // Ranked races use every racer's own stats; other rooms race with the tuning each player sent (already checked)
+  const grid = room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, tier: p.tier, bot: false, tune: room.ranked ? null : p.tune || null }));
   const free = CHAR_IDS.filter(c => !grid.some(g => g.char === c));
   let b = 0;
   while (grid.length < MAX_PLAYERS) {
@@ -210,7 +243,7 @@ wss.on('connection', ws => {
         leave(ws);
         const r = { code: makeCode(), host: ws.id, players: [], racing: false, track: 0, diff: 1 };
         rooms.set(r.code, r);
-        r.players.push({ id: ws.id, ws, name: cleanName(m.name), char: cleanChar(m.char), skin: cleanSkin(m.skin) });
+        r.players.push(newPlayer(ws, m));
         ws.room = r;
         send(ws, { t: 'welcome', you: ws.id });
         send(ws, roomInfo(r));
@@ -223,7 +256,7 @@ wss.on('connection', ws => {
         if (r.racing) { send(ws, { t: 'error', msg: 'ห้องนี้กำลังแข่งอยู่ รอจบรอบก่อน' }); return; }
         unqueue(ws);
         leave(ws);
-        r.players.push({ id: ws.id, ws, name: cleanName(m.name), char: cleanChar(m.char), skin: cleanSkin(m.skin) });
+        r.players.push(newPlayer(ws, m));
         ws.room = r;
         send(ws, { t: 'welcome', you: ws.id });
         broadcast(r, roomInfo(r));
@@ -234,6 +267,8 @@ wss.on('connection', ws => {
         const p = room.players.find(q => q.ws === ws);
         p.char = cleanChar(m.char);
         p.skin = cleanSkin(m.skin);
+        p.tune = cleanTune(p.char, m.tune);
+        if (m.tune && !p.tune) send(ws, { t: 'tuneRefused' });
         broadcast(room, roomInfo(room));
         break;
       }

@@ -108,6 +108,19 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #070614; c
 .stat { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 10px; margin: 6px 0; }
 .bar { height: 10px; background: rgba(255,255,255,0.12); border-radius: 6px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--cyan), var(--pink)); transition: width .25s; }
+/* stat tuning on the character select: − bar + per stat, a tick at the racer's own value */
+#scr-char .stat { grid-template-columns: 90px 26px 1fr 26px; gap: 6px; }
+#scr-char .stat .bar { position: relative; }
+#scr-char .stat .bar::after { content: ''; position: absolute; top: 0; bottom: 0; width: 2px; left: calc(var(--base, 0) * 20% - 1px); background: rgba(255,255,255,0.85); }
+#scr-char .stat.up .bar i { background: linear-gradient(90deg, var(--cyan), #7dff9a); }
+#scr-char .stat.down .bar i { background: linear-gradient(90deg, var(--cyan), #ffb347); }
+.tn { width: 26px; height: 22px; padding: 0; border: 1px solid rgba(255,255,255,0.35); border-radius: 6px; background: rgba(255,255,255,0.08);
+  color: #fff; font: inherit; font-weight: 700; line-height: 1; cursor: pointer; }
+.tn:hover:not(:disabled) { background: rgba(255,255,255,0.2); }
+.tn:disabled { opacity: 0.3; cursor: default; }
+.tn.wide { width: auto; padding: 0 10px; font-size: 12px; font-weight: 400; }
+.tune-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 4px; font-size: 13px; opacity: 0.9; }
+.tune-row b { color: var(--cyan); }
 
 .track-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
 .track-card { border-radius: 14px; padding: 12px; cursor: pointer; border: 2px solid transparent;
@@ -174,19 +187,25 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #070614; c
 .item-name { font-size: 14px; margin-top: 4px; text-shadow: 0 2px 4px #000; }
 
 .hud-br { position: absolute; right: 18px; bottom: 16px; text-align: right; }
-/* ultimate cut-in: the racer's artwork slides in at the bottom right (behind the booster panel) while Lv.4 runs */
-#ult-art { position: absolute; right: -2vh; bottom: -1vh; height: 52vh; max-width: 48vw; object-fit: contain; object-position: right bottom;
-  opacity: 0; transform: translateX(60%); transition: transform .35s cubic-bezier(.2,1.4,.4,1), opacity .25s; filter: drop-shadow(0 0 18px rgba(255,90,210,.55)); }
-#ult-art.show { opacity: 1; transform: none; }
-#ult-art.out { opacity: 0; transform: translateX(30%); transition: transform .4s ease-in, opacity .4s; }
-body.touch #ult-art { height: 36vh; opacity: 0; }
-body.touch #ult-art.show { opacity: .92; }
+/* ultimate cut-in: when Lv.4 starts the racer's artwork slides in from the right at the top right (over the HUD panels
+   for its 2.6 s), holds, then slides back out to the right */
+#ult-art { position: absolute; z-index: 5; pointer-events: none; right: 0; top: 0; height: 62vh; max-width: 48vw; object-fit: contain; object-position: right top;
+  opacity: 0; transform: translateX(110%); filter: drop-shadow(0 0 18px rgba(255,90,210,.55)); }
+#ult-art.play { animation: ult-cut 2.6s both; }
+@keyframes ult-cut {
+  0% { opacity: 0; transform: translateX(110%); animation-timing-function: cubic-bezier(.2,1.3,.4,1); }
+  14% { opacity: 1; transform: none; }
+  82% { opacity: 1; transform: none; animation-timing-function: ease-in; }
+  100% { opacity: 0; transform: translateX(110%); }
+}
+body.touch #ult-art { height: 60vh; }
 .speed { font-family: 'Orbitron', sans-serif; font-weight: 900; font-size: 54px; font-style: italic; text-shadow: 0 2px 8px #000; }
 .speed small { font-size: 16px; margin-left: 4px; opacity: .8; }
 .boost-panel { width: 290px; background: rgba(8,6,28,0.7); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; text-align: left; position: relative; }
-.boost-head { display: flex; justify-content: space-between; font-family: 'Orbitron', sans-serif; font-size: 14px; letter-spacing: 2px; }
-.boost-lv { display: flex; gap: 5px; }
-.boost-lv i { width: 26px; height: 12px; border-radius: 3px; background: rgba(255,255,255,0.15); transform: skewX(-20deg); }
+.boost-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-family: 'Orbitron', sans-serif; font-size: 14px; letter-spacing: 2px; }
+/* the level pips shrink to fit the panel rather than run past its edge (and off the screen on a phone) */
+.boost-lv { display: flex; gap: 5px; min-width: 0; flex: 0 1 auto; justify-content: flex-end; }
+.boost-lv i { flex: 0 1 26px; min-width: 8px; height: 12px; border-radius: 3px; background: rgba(255,255,255,0.15); transform: skewX(-20deg); }
 .boost-lv i.on[data-lv="1"] { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
 .boost-lv i.on[data-lv="2"] { background: var(--pink); box-shadow: 0 0 8px var(--pink); }
 .boost-lv i.on[data-lv="3"] { background: linear-gradient(90deg, #ff4040, #ffd23a, #40ff80, #40a0ff, #c040ff); box-shadow: 0 0 10px #fff; }
@@ -261,25 +280,28 @@ body.touch #touch-ui { display: block; }
   display: flex; align-items: center; justify-content: center; font-size: 15px; }
 .t-btn.down { transform: scale(0.92); filter: brightness(1.6); }
 /* bottom row, right to left: GO (right thumb's resting spot), BOOST, DRIFT, BRAKE; ITEM sits above DRIFT/BOOST */
-.t-gas { right: calc(18px + env(safe-area-inset-right)); bottom: 22px; width: 92px; height: 92px; font-size: 18px;
+.t-gas { right: calc(18px + env(safe-area-inset-right)); bottom: 22px; width: 120px; height: 120px; font-size: 22px;
   background: radial-gradient(circle, rgba(60,230,140,0.7), rgba(10,70,50,0.6)); border-color: #4dffa0; box-shadow: 0 0 16px rgba(77,255,160,0.5); }
-.t-boost { right: calc(120px + env(safe-area-inset-right)); bottom: 20px; width: 78px; height: 78px; font-family: 'Orbitron', sans-serif; font-size: 13px;
+.t-boost { right: calc(148px + env(safe-area-inset-right)); bottom: 20px; width: 78px; height: 78px; font-family: 'Orbitron', sans-serif; font-size: 13px;
   background: radial-gradient(circle, rgba(255,58,208,0.7), rgba(80,10,80,0.6)); border-color: var(--pink); box-shadow: 0 0 18px rgba(255,58,208,0.6); }
 .t-boost { flex-direction: column; line-height: 1.1; transition: opacity .15s, box-shadow .2s; }
 .t-boost small { font-family: 'Kanit', sans-serif; font-size: 11px; font-weight: 400; opacity: .9; }
 .t-boost.low { opacity: 0.45; }
 .t-boost.full { border-color: var(--gold); background: radial-gradient(circle, rgba(255,210,58,0.85), rgba(255,58,208,0.65));
   box-shadow: 0 0 22px rgba(255,210,58,0.9); animation: pulse .8s infinite; }
-.t-drift { right: calc(208px + env(safe-area-inset-right)); bottom: 16px; width: 72px; height: 72px; border-color: var(--gold); }
-.t-item { right: calc(200px + env(safe-area-inset-right)); bottom: 106px; width: 64px; height: 64px; border-color: var(--cyan); transition: opacity .15s; }
+.t-drift { right: calc(236px + env(safe-area-inset-right)); bottom: 16px; width: 72px; height: 72px; border-color: var(--gold); }
+.t-item { right: calc(228px + env(safe-area-inset-right)); bottom: 106px; width: 64px; height: 64px; border-color: var(--cyan); transition: opacity .15s; }
 .t-item.empty { opacity: 0.4; }
-.t-brake { right: calc(290px + env(safe-area-inset-right)); bottom: 12px; width: 58px; height: 58px; font-size: 13px; }
+.t-brake { right: calc(318px + env(safe-area-inset-right)); bottom: 12px; width: 58px; height: 58px; font-size: 13px; }
 #t-pause { top: calc(10px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); width: 44px; height: 44px; border-radius: 12px; font-family: 'Orbitron', sans-serif; }
 
 /* HUD moves out of the thumbs' way */
 body.touch .hud-br { top: calc(62px + env(safe-area-inset-top)); bottom: auto; right: calc(12px + env(safe-area-inset-right)); }
 body.touch .speed { font-size: 30px; }
-body.touch .boost-panel { width: 210px; padding: 6px 10px; }
+body.touch .boost-panel { width: 210px; padding: 6px 10px; box-sizing: border-box; }
+body.touch .boost-head { font-size: 12px; letter-spacing: 1px; }
+body.touch .boost-lv { gap: 3px; }
+body.touch .boost-lv i { flex-basis: 18px; height: 9px; }
 body.touch .boost-count { font-size: 28px; }
 body.touch #minimap { left: auto; right: calc(12px + env(safe-area-inset-right)); bottom: auto; top: calc(205px + env(safe-area-inset-top)); width: 110px; height: 110px; opacity: .85; }
 body.touch #hud-standings { display: none; }
@@ -317,7 +339,10 @@ body.touch .hud-tl { left: calc(14px + env(safe-area-inset-left)); }
   #scr-char .char-name, #scr-char .char-title { flex: 0 0 auto; margin: 0; }
   #scr-char .char-title { font-size: 13px; }
   #scr-char .char-ult { font-size: 12px; margin: 2px 0 4px; line-height: 1.35; }
-  #scr-char .stat { grid-template-columns: 74px 1fr; font-size: 13px; margin: 1px 0; }
+  #scr-char .stat { grid-template-columns: 74px 22px 1fr 22px; gap: 5px; font-size: 13px; margin: 1px 0; }
+  #scr-char .tn { width: 22px; height: 18px; }
+  #scr-char .tn.wide { width: auto; height: 18px; }
+  #scr-char .tune-row { font-size: 12px; margin-top: 2px; }
   #scr-char .stat .bar { height: 8px; }
 }
 /* very short phones: all eight racers in one row */

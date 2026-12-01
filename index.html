@@ -98,9 +98,10 @@
       <div id="char-name" class="char-name"></div>
       <div id="char-title" class="char-title"></div>
       <div id="char-ult" class="char-ult"></div>
-      <div class="stat"><span>ความเร็ว</span><div class="bar"><i id="st-speed"></i></div></div>
-      <div class="stat"><span>อัตราเร่ง</span><div class="bar"><i id="st-accel"></i></div></div>
-      <div class="stat"><span>การควบคุม</span><div class="bar"><i id="st-handling"></i></div></div>
+      <div class="stat" data-stat="speed"><span>ความเร็ว</span><button class="tn" data-d="-1">−</button><div class="bar"><i id="st-speed"></i></div><button class="tn" data-d="1">+</button></div>
+      <div class="stat" data-stat="accel"><span>อัตราเร่ง</span><button class="tn" data-d="-1">−</button><div class="bar"><i id="st-accel"></i></div><button class="tn" data-d="1">+</button></div>
+      <div class="stat" data-stat="handling"><span>การควบคุม</span><button class="tn" data-d="-1">−</button><div class="bar"><i id="st-handling"></i></div><button class="tn" data-d="1">+</button></div>
+      <div class="tune-row"><span id="tune-left"></span><button class="tn wide" id="btn-tune-reset">ค่าเดิม</button></div>
     </div>
     <div class="row">
       <button class="btn ghost" data-go="title">◀ กลับ</button>
