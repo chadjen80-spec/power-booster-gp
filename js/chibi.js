@@ -1032,6 +1032,10 @@
   // A face mesh named "FaceArt" keeps the face painted in its own texture. Its blink frame is made from that picture:
   // each eye (the biggest patch of paint near where FACE_LAYOUT puts it, plus any specks inside it) is wiped, so the
   // head's skin shows through, and a closed lid is drawn across where it was.
+  function artTexture(img) {
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
+    const t = new THREE.CanvasTexture(c); t.flipY = false; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t;
+  }
   function faceArtFrames(img) {
     const W = img.width, H = img.height;
     const canvas = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
@@ -1631,7 +1635,9 @@
     if (faceMesh) {
       const artImg = [faceMesh.name, faceMesh.parent && faceMesh.parent.name].some(n => /^FaceArt/i.test(n || '')) &&
         faceMesh.material && faceMesh.material.map && faceMesh.material.map.image;
-      const { open, shut } = artImg ? faceArtFrames(artImg) : { open: PB.paintFaceDecal(def, false), shut: PB.paintFaceDecal(def, true) };
+      // models/<id>-blink.png, when there is one, is that same face texture drawn with the eyes closed
+      const { open, shut } = !artImg ? { open: PB.paintFaceDecal(def, false), shut: PB.paintFaceDecal(def, true) }
+        : def._blinkImg ? { open: artTexture(artImg), shut: artTexture(def._blinkImg) } : faceArtFrames(artImg);
       const mat = new THREE.MeshBasicMaterial({ map: open, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       mat.userData.maps = [open, shut];
       faceMesh.material = mat; faceMesh.castShadow = false; faceMesh.renderOrder = 2;
