@@ -590,3 +590,46 @@ body.touch #boss-hud { bottom: auto; top: 10px; width: min(480px, 54vw); }
 /* boss stage auto-runs: no gas, brake or drift buttons */
 body.boss-mode .t-gas, body.boss-mode .t-brake, body.boss-mode .t-drift { display: none !important; }
 body.touch .boss-gap { text-align: left; padding-left: 4px; }   /* clear of the item slot in the top centre */
+
+/* ---------- 💎 Gems: balance badge (opens the top-up screen) and the top-up screen ---------- */
+.badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.gem-badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 8px 6px 14px; border-radius: 999px; cursor: pointer;
+  background: var(--panel); border: 1px solid rgba(122, 220, 255, 0.7); font-family: 'Orbitron', sans-serif; color: #9fe8ff; font-size: 18px; }
+.gem-badge i { font-style: normal; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: linear-gradient(135deg, #3ad8ff, #b46aff); color: #fff; font-size: 18px; font-weight: 900; }
+.gem-badge:hover i { filter: brightness(1.25); }
+.gem-badge.static { cursor: default; padding-right: 14px; }
+.topup-panel { gap: 10px; }
+.topup-sub { font-size: 14px; opacity: .85; }
+.topup-sub b { color: var(--gold); }
+.tu-packs { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 8px 0 4px; }
+.tu-pack { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 16px 6px 10px; cursor: pointer;
+  font-family: inherit; color: #fff; border-radius: 14px; border: 1px solid rgba(122, 220, 255, 0.45);
+  background: linear-gradient(160deg, rgba(58, 216, 255, 0.18), rgba(180, 106, 255, 0.18)); transition: transform .1s, border-color .15s; }
+.tu-pack:hover:not(:disabled) { transform: translateY(-2px); border-color: #9fe8ff; }
+.tu-pack:disabled { opacity: .5; cursor: default; }
+.tu-pack b { font-family: 'Orbitron', sans-serif; font-size: 17px; color: #c8f2ff; white-space: nowrap; }
+.tu-pack s { font-size: 12px; opacity: .6; min-height: 15px; }
+.tu-pack span { margin-top: 4px; font-weight: 700; background: var(--gold); color: #1a1030; padding: 2px 12px; border-radius: 999px; font-size: 14px; }
+.tu-pack em { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-style: normal; font-size: 11px;
+  font-weight: 800; background: #ff3ad0; color: #fff; padding: 1px 8px; border-radius: 999px; box-shadow: 0 0 10px rgba(255, 58, 208, .7); }
+.tu-pack.x2 { border-color: rgba(255, 58, 208, .7); }
+.tu-history { font-size: 13px; }
+.tu-history summary { cursor: pointer; opacity: .85; }
+.tu-history ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 150px; overflow-y: auto; }
+.tu-history li { display: grid; grid-template-columns: 1fr auto 60px; gap: 8px; padding: 4px 2px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.tu-history li small { opacity: .6; }
+.tu-history li b { text-align: right; font-family: 'Orbitron', sans-serif; }
+.tu-history li b.pos { color: #7dff9a; }
+.tu-history li b.neg { color: #ff8aa0; }
+.tu-history li.empty { display: block; opacity: .6; }
+.tu-note { font-size: 12px; opacity: .65; line-height: 1.5; }
+@media (max-height: 520px) {
+  .tu-packs { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .tu-pack { padding: 12px 3px 7px; min-width: 0; }
+  .tu-pack b { font-size: 13px; letter-spacing: -0.5px; }
+  .tu-pack em { font-size: 9px; padding: 1px 5px; }
+  .tu-pack span { font-size: 12px; padding: 1px 8px; }
+  .gem-badge { font-size: 15px; padding: 4px 6px 4px 10px; }
+  .gem-badge i { width: 20px; height: 20px; font-size: 15px; }
+}

@@ -5,7 +5,8 @@
   const acc = PB.account;
   const OFFER_HOURS = 72;
 
-  const pay = PB.pay = { enabled: false, bought: new Set(), products: {}, onChange: null };
+  // gems: 💎 balance on the server (null until known); gemItems: item -> price in gems; bonus: pack -> first top-up still doubles
+  const pay = PB.pay = { enabled: false, bought: new Set(), products: {}, onChange: null, gems: null, gemItems: {}, bonus: {}, history: [] };
   Object.defineProperty(pay, 'user', { get: () => acc.user });
   pay.login = email => acc.login(email);
   pay.logout = () => acc.logout();
@@ -40,6 +41,22 @@
     changed();
   }
   pay.sync = async () => { if (acc.user) apply((await acc.api('/api/purchases')).purchases); };
+
+  // ---------- 💎 Gems ----------
+  pay.gemPacks = () => Object.keys(pay.products).filter(id => pay.products[id].gems)
+    .map(id => Object.assign({ id, x2: !!pay.bonus[id] }, pay.products[id])).sort((a, b) => a.amount - b.amount);
+  // the server's word on the wallet; items bought with gems are given on this device too (also after a device change)
+  function setWallet(w) {
+    pay.gems = w.gems; pay.bonus = w.bonus || {}; pay.history = w.history || [];
+    for (const id of w.owned || []) PB.shop.give(id);
+    changed();
+  }
+  pay.syncWallet = async () => { if (acc.user) setWallet(await acc.api('/api/wallet')); };
+  // buy an item with gems; throws with .status 402 (not enough gems) or 409 (already owned), after refreshing the wallet
+  pay.buyItem = async item => {
+    try { setWallet(await acc.api('/api/gems/buy', { method: 'POST', body: JSON.stringify({ item }) })); }
+    catch (e) { if (e.status === 402 || e.status === 409) await pay.syncWallet().catch(() => {}); throw e; }
+  };
   pay.buy = async product => {
     const { url } = await acc.api('/api/checkout', { method: 'POST', body: JSON.stringify({ product }) });
     location.href = url;
@@ -58,7 +75,12 @@
       try {
         const r = await acc.api('/api/confirm', { method: 'POST', body: JSON.stringify({ session: sid }) });
         apply(r.purchases);
-        if (r.paid) return;
+        if (r.paid) {
+          const before = pay.gems;
+          await pay.syncWallet().catch(e => console.warn('[pay] wallet', e));
+          if (pay.gems > before) toast(`💎 เติมสำเร็จ +${(pay.gems - before).toLocaleString()} Gems (คงเหลือ ${pay.gems.toLocaleString()})`);
+          return;
+        }
       } catch (e) { console.warn('[pay] confirm', e); }
       await new Promise(ok => setTimeout(ok, 2500));
     }
@@ -69,14 +91,18 @@
     await acc.ready;
     if (!acc.enabled || !acc.config.payments) return;
     pay.products = acc.config.products || {};
+    pay.gemItems = acc.config.gemItems || {};
     pay.enabled = true;
     acc.onChange(() => {
-      pay.bought.clear();
+      pay.bought.clear(); pay.gems = null; pay.bonus = {}; pay.history = [];
       changed();
-      if (acc.user) pay.sync().catch(e => console.warn('[pay] sync', e));
+      if (acc.user) { pay.sync().catch(e => console.warn('[pay] sync', e)); pay.syncWallet().catch(e => console.warn('[pay] wallet', e)); }
     });
     changed();
-    if (acc.user) await pay.sync().catch(e => console.warn('[pay] sync', e));
+    if (acc.user) {
+      await pay.sync().catch(e => console.warn('[pay] sync', e));
+      await pay.syncWallet().catch(e => console.warn('[pay] wallet', e));
+    }
     await handleReturn();
   })();
 })();

@@ -21,6 +21,10 @@
     { id: 's1_cyber', name: 'ไซเบอร์', rarity: 'epic', pass: true, board: 0x101018, boardAccent: 0xff2a6a, flame: 0xff3ad0 },
     { id: 's1_phoenix', name: 'ฟีนิกซ์', rarity: 'legend', pass: true, board: 0x3a0a00, boardAccent: 0xffb020, flame: 0xff6a10 },
     { id: 's1_galaxy', name: 'กาแล็กซี', rarity: 'legend', pass: true, board: 0x140a3a, boardAccent: 0xffffff, flame: 0xffffff, rainbow: true },
+    // bought with 💎 Gems (real-money top-up, js/pay.js); the gem prices are set on the server (GEM_ITEMS in payments.js)
+    { id: 'g_holo', name: 'โฮโลแกรม', rarity: 'epic', gem: true, board: 0xd8e8ff, boardAccent: 0x7af0ff, boardAccent2: 0xff8af0, flame: 0xb8f4ff },
+    { id: 'g_jade', name: 'มังกรหยก', rarity: 'legend', gem: true, board: 0x0a3a2a, boardAccent: 0xffd23a, boardAccent2: 0x3affa0, flame: 0x3affb0 },
+    { id: 'g_thunder', name: 'ราชันสายฟ้า', rarity: 'legend', gem: true, board: 0x0a0a2a, boardAccent: 0xffe04a, boardAccent2: 0x4a8aff, flame: 0x9ab8ff },
     // Starter Pack (real money, js/pay.js): not sold for coins
     { id: 'starter_ace', name: 'เอซ', rarity: 'legend', pack: true, board: 0x111111, boardAccent: 0xffd23a, flame: 0xff4a2a },
   ];
@@ -60,7 +64,7 @@
     owns: id => id === 'default' || save.owned.includes(id),
     buy(id) {
       const k = PB.shop.find(id);
-      if (k.pass || k.pack || PB.shop.owns(k.id) || save.coins < k.price) return false;
+      if (k.pass || k.pack || k.gem || PB.shop.owns(k.id) || save.coins < k.price) return false;
       save.coins -= k.price; save.owned.push(k.id); save.skin = k.id;
       changed(); return true;
     },
@@ -74,8 +78,8 @@
     },
     addCoins(n) { save.coins += n; changed(); },
     give(id) { if (!PB.shop.owns(id)) { save.owned.push(id); changed(); } },
-    // skins shown in the shop grid: everything for sale, plus pass and pack skins already owned
-    shown: () => PB.SKINS.filter(k => !(k.pass || k.pack) || PB.shop.owns(k.id)),
+    // skins shown in the shop grid: everything for sale (gem skins only where top-ups are on), plus pass and pack skins already owned
+    shown: () => PB.SKINS.filter(k => (k.gem ? PB.pay && PB.pay.enabled : !(k.pass || k.pack)) || PB.shop.owns(k.id)),
     // pays out a server purchase record once per device; returns the product, or null if already paid out
     grantPurchase(p) {
       const prod = PB.PRODUCTS[p.product];

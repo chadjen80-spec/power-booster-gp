@@ -198,6 +198,7 @@
     if (name === 'shop') { endRace(); show('scr-shop'); openShop(); }
     if (name === 'pass') { endRace(); show('scr-pass'); openPass(); }
     if (name === 'offer') { endRace(); show('scr-offer'); $('offer-msg').textContent = ''; renderOffer(); }
+    if (name === 'topup') { endRace(); show('scr-topup'); $('tu-msg').textContent = ''; renderTopup(); PB.pay.syncWallet().catch(() => {}); }
     if (name === 'ranked') { endRace(); show('scr-ranked'); $('rk-msg').textContent = ''; openRanked(); }
     if (name === 'online') { endRace(); show('scr-online'); $('on-msg').textContent = ''; }
     if (name === 'lobby') { endRace(); show('scr-lobby'); renderLobby(); $('on-msg').textContent = ''; }
@@ -590,7 +591,8 @@
     const grid = $('shop-grid');
     grid.innerHTML = PB.shop.shown().map(k => {
       const sw = swatch(k.id);
-      const tag = k.id === PB.shop.skin ? '✔ ใส่อยู่' : PB.shop.owns(k.id) ? (k.pass ? '🎟️ Pass' : k.pack ? '🎁 Pack' : 'มีแล้ว') : `🪙 ${k.price.toLocaleString()}`;
+      const tag = k.id === PB.shop.skin ? '✔ ใส่อยู่' : PB.shop.owns(k.id) ? (k.pass ? '🎟️ Pass' : k.pack ? '🎁 Pack' : 'มีแล้ว')
+        : k.gem ? `💎 ${gemPrice(k.id).toLocaleString()}` : `🪙 ${k.price.toLocaleString()}`;
       return `<div class="shop-card r-${k.rarity}${k.id === shopUI.sel ? ' sel' : ''}" data-skin="${k.id}">` +
         `<div class="sw" style="background:${sw}"></div><div class="nm">${k.name}</div><div class="pr">${tag}</div></div>`;
     }).join('');
@@ -606,13 +608,35 @@
     const act = $('btn-shop-act');
     if (id === PB.shop.skin) { act.textContent = '✔ ใส่อยู่'; act.disabled = true; }
     else if (PB.shop.owns(id)) { act.textContent = 'ใส่สกินนี้'; act.disabled = false; }
+    else if (k.gem) { act.textContent = `ซื้อ 💎 ${gemPrice(id).toLocaleString()}`; act.disabled = false; }
     else { act.textContent = `ซื้อ 🪙 ${k.price.toLocaleString()}`; act.disabled = false; }
     buildShopGrid();
     setMenuModel(PB.shop.dress(PB.CHARACTERS[state.charIdx], id));
   }
   function openShop() { pickSkin(PB.shop.skin); }
+  const gemPrice = id => PB.pay.gemItems[id] || 0;
+  // a gem skin: the server takes the gems, then the skin is given and worn
+  async function buyWithGems(id) {
+    const pay = PB.pay, cost = gemPrice(id), act = $('btn-shop-act');
+    if (!pay.user) { topupFrom = 'shop'; goScreen('topup'); $('tu-msg').textContent = 'เข้าสู่ระบบก่อน เพื่อใช้ 💎 Gems'; return; }
+    if (pay.gems !== null && pay.gems < cost) {
+      $('shop-msg').innerHTML = `💎 ไม่พอ ขาดอีก ${(cost - pay.gems).toLocaleString()} <button class="chip" id="shop-topup">เติม Gems</button>`;
+      $('shop-topup').addEventListener('click', () => { topupFrom = 'shop'; goScreen('topup'); });
+      return;
+    }
+    act.disabled = true; $('shop-msg').textContent = 'กำลังซื้อ...';
+    let msg = '';
+    try {
+      await pay.buyItem(id);
+      PB.shop.equip(id); msg = '✔ ได้รับสกินแล้ว';
+    } catch (e) {
+      msg = e.status === 402 ? '💎 ไม่พอ เติม Gems ก่อนนะ' : e.status === 409 ? 'มีสกินนี้แล้ว' : 'ซื้อไม่สำเร็จ ลองใหม่อีกครั้ง';
+    }
+    pickSkin(id); $('shop-msg').textContent = msg;
+  }
   $('btn-shop-act').addEventListener('click', () => {
     const id = shopUI.sel, k = PB.shop.find(id);
+    if (!PB.shop.owns(id) && k.gem) { buyWithGems(id); return; }
     if (PB.shop.owns(id)) PB.shop.equip(id);
     else if (!PB.shop.buy(id)) {
       $('shop-msg').textContent = `เหรียญไม่พอ ขาดอีก 🪙 ${(k.price - PB.shop.coins).toLocaleString()} ลงแข่งเพื่อรับเหรียญ!`;
@@ -757,6 +781,60 @@
       renderOffer();
     }
   });
+
+  // ---------------- 💎 Gems top-up (real money, js/pay.js) ----------------
+  let topupFrom = 'title';   // where ◀ goes back to
+  const baht = amount => (amount / 100).toLocaleString() + ' บาท';
+  const showGems = () => {
+    document.querySelectorAll('[data-gem-btn]').forEach(b => b.classList.toggle('hidden', !pay.enabled));
+    document.querySelectorAll('[data-gems]').forEach(e => { e.textContent = pay.gems === null ? (pay.user ? '…' : '0') : pay.gems.toLocaleString(); });
+  };
+  document.querySelectorAll('[data-gem-btn]').forEach(b => b.addEventListener('click', () => {
+    audio.init(); topupFrom = state.screen === 'shop' ? 'shop' : 'title'; goScreen('topup');
+  }));
+  $('tu-back').addEventListener('click', () => goScreen(topupFrom));
+  function ledgerLine(x) {
+    const [kind, what, x2] = x.reason.split(':');
+    const label = kind === 'buy' ? `ซื้อสกิน ${PB.shop.find(what).name}`
+      : kind === 'topup' ? `เติมแพ็ก ${((pay.products[what] || {}).gems || 0).toLocaleString()} 💎${x2 ? ' (x2 ครั้งแรก)' : ''}`
+      : kind === 'refund' ? `คืนเงินแพ็ก ${((pay.products[what] || {}).gems || 0).toLocaleString()} 💎` : x.reason;
+    const when = new Date(x.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
+    return `<li><span>${esc(label)}</span><small>${when}</small><b class="${x.delta < 0 ? 'neg' : 'pos'}">${x.delta > 0 ? '+' : ''}${x.delta.toLocaleString()}</b></li>`;
+  }
+  function renderTopup() {
+    showGems();
+    if (state.screen !== 'topup') return;
+    $('tu-balance').textContent = pay.gems === null ? '–' : pay.gems.toLocaleString();
+    $('tu-login').classList.toggle('hidden', !pay.enabled || !!pay.user);
+    $('tu-account').classList.toggle('hidden', !pay.enabled || !pay.user);
+    if (!pay.enabled) { $('tu-msg').textContent = 'เซิร์ฟเวอร์นี้ยังไม่เปิดระบบเติมเงิน'; return; }
+    if (!pay.user) return;
+    $('tu-user').textContent = pay.user.email || 'ผู้เล่น';
+    $('tu-packs').innerHTML = pay.gemPacks().map(p =>
+      `<button class="tu-pack${p.x2 ? ' x2' : ''}" data-pack="${p.id}">${p.x2 ? '<em>x2 ครั้งแรก</em>' : ''}` +
+      `<b>💎 ${(p.gems * (p.x2 ? 2 : 1)).toLocaleString()}</b><s>${p.x2 ? p.gems.toLocaleString() : ''}</s><span>${baht(p.amount)}</span></button>`).join('');
+    $('tu-packs').querySelectorAll('.tu-pack').forEach(b => b.addEventListener('click', () => buyPack(b.dataset.pack)));
+    $('tu-history').innerHTML = pay.history.length ? pay.history.map(ledgerLine).join('') : '<li class="empty">ยังไม่มีรายการ</li>';
+  }
+  async function buyPack(id) {
+    audio.sfx('select');
+    $('tu-packs').querySelectorAll('button').forEach(b => { b.disabled = true; });
+    $('tu-msg').textContent = 'กำลังไปหน้าชำระเงิน...';
+    try { await pay.buy(id); }
+    catch (e) { renderTopup(); $('tu-msg').textContent = 'เปิดหน้าชำระเงินไม่สำเร็จ ลองใหม่อีกครั้ง'; }
+  }
+  $('tu-send').addEventListener('click', async () => {
+    const email = $('tu-email').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('tu-msg').textContent = 'ใส่อีเมลให้ถูกต้อง'; return; }
+    $('tu-send').disabled = true; $('tu-msg').textContent = 'กำลังส่ง...';
+    try { await pay.login(email); $('tu-msg').textContent = `ส่งลิงก์ไปที่ ${email} แล้ว เปิดอีเมลบนเครื่องนี้แล้วกดลิงก์เพื่อเข้าสู่ระบบ`; }
+    catch (e) { $('tu-msg').textContent = 'ส่งลิงก์ไม่สำเร็จ ลองใหม่อีกครั้ง (' + e.message + ')'; }
+    $('tu-send').disabled = false;
+  });
+  $('tu-logout').addEventListener('click', () => pay.logout());
+  const payChanged = pay.onChange;
+  pay.onChange = () => { payChanged(); renderTopup(); if (state.screen === 'shop') buildShopGrid(); };
+  showGems();
 
   // track grid with minimap previews
   function buildTrackGrid() {

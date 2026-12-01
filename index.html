@@ -30,6 +30,7 @@
     </div>
     <div class="t-wallet">
       <div class="coin-badge"><span class="coin-ico">🪙</span><b data-coins>0</b></div>
+      <button class="gem-badge hidden" data-gem-btn title="เติม Gems"><span>💎</span><b data-gems>0</b><i>+</i></button>
       <button class="btn gold" id="btn-shop">ร้านค้า 🛒</button>
       <button class="btn gold" id="btn-pass">ภารกิจ & Pass 🎟️<i id="pass-dot" class="dot hidden"></i></button>
     </div>
@@ -115,7 +116,7 @@
   <div class="panel right-panel">
     <div class="shop-head">
       <h2>ร้านค้า</h2>
-      <div class="coin-badge"><span class="coin-ico">🪙</span><b data-coins>0</b></div>
+      <div class="badges"><div class="coin-badge"><span class="coin-ico">🪙</span><b data-coins>0</b></div><button class="gem-badge hidden" data-gem-btn title="เติม Gems"><span>💎</span><b data-gems>0</b><i>+</i></button></div>
     </div>
     <div class="shop-sub">สกินบอร์ด + ไฟ Booster • เปลี่ยนแค่สี ไม่เพิ่มความเร็ว • ใช้ได้กับทุกตัวละคร</div>
     <div id="shop-grid" class="shop-grid"></div>
@@ -160,6 +161,31 @@
     </div>
     <div id="ps-msg" class="msg"></div>
     <div class="row"><button class="btn ghost" data-go="title">◀ กลับ</button></div>
+  </div>
+</section>
+
+<!-- ===== 💎 Gems top-up (real money, js/pay.js) ===== -->
+<section id="scr-topup" class="screen dim">
+  <div class="panel center-panel small wide topup-panel">
+    <div class="shop-head">
+      <h2>💎 เติม Gems</h2>
+      <div class="gem-badge static"><span>💎</span><b id="tu-balance">0</b></div>
+    </div>
+    <div class="topup-sub">ใช้ Gems ซื้อสกินพิเศษในร้านค้า • เติมครั้งแรกของแต่ละแพ็กได้ <b>x2</b></div>
+    <div id="tu-login">
+      <label class="field">อีเมล (Gems เก็บไว้ในบัญชี ไม่หายแม้เปลี่ยนเครื่อง)<input id="tu-email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+      <button class="btn" id="tu-send">ส่งลิงก์เข้าสู่ระบบ</button>
+    </div>
+    <div id="tu-account" class="hidden">
+      <div class="offer-acc">บัญชี: <b id="tu-user"></b> <button class="chip" id="tu-logout">ออกจากระบบ</button></div>
+      <div id="tu-packs" class="tu-packs"></div>
+      <div class="offer-pm">บัตรเครดิต/เดบิต หรือพร้อมเพย์ ชำระผ่าน Stripe</div>
+      <details class="tu-history"><summary>ประวัติ Gems</summary><ul id="tu-history"></ul></details>
+    </div>
+    <div class="tu-note">อายุต่ำกว่า 18 ปี กรุณาขออนุญาตผู้ปกครองก่อนเติมเงิน • Gems ไม่มีวันหมดอายุ แลกคืนเป็นเงินไม่ได้
+      • ถ้าจ่ายแล้วไม่ได้รับ Gems ภายใน 10 นาที ติดต่อเราพร้อมอีเมลบัญชีและเวลาที่ชำระ</div>
+    <div id="tu-msg" class="msg"></div>
+    <div class="row"><button class="btn ghost" id="tu-back">◀ กลับ</button></div>
   </div>
 </section>
 

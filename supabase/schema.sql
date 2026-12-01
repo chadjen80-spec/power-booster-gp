@@ -47,3 +47,42 @@ create table if not exists public.ranked_results (
 -- the leaderboard is served by the game server; players never touch these tables directly
 alter table public.ranked enable row level security;
 alter table public.ranked_results enable row level security;
+
+-- ---------- 💎 Gems (real-money top-up currency) ----------
+-- Safe to run again on an existing database. Gems live only here: every change is a row in gem_ledger and the
+-- balance is their sum, so a top-up, a purchase and a refund can each be traced. Written only by the game server.
+
+-- the Stripe payment behind each purchase, so a refund (charge.refunded) can find it
+alter table public.purchases add column if not exists payment_intent text;
+create index if not exists purchases_payment_intent on public.purchases (payment_intent);
+
+create table if not exists public.gem_ledger (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  delta integer not null,                 -- + top-up, - purchase or refund
+  reason text not null,                   -- 'topup:gems_180', 'topup:gems_180:x2', 'buy:g_holo', 'refund:gems_180'
+  ref text not null unique,               -- one row per event, so retries never count twice: 'stripe:cs_...', 'buy:<user>:<item>', 'refund:cs_...'
+  created_at timestamptz not null default now()
+);
+create index if not exists gem_ledger_user on public.gem_ledger (user_id, id);
+
+alter table public.gem_ledger enable row level security;
+drop policy if exists "read own gems" on public.gem_ledger;
+create policy "read own gems" on public.gem_ledger for select using (auth.uid() = user_id);
+
+-- spend gems on an item, all or nothing. Returns the new balance, -1 when there are not enough gems,
+-- -2 when the item is already owned. A per-player lock keeps two purchases at once from both passing the check.
+create or replace function public.spend_gems(uid uuid, cost integer, item text) returns integer
+language plpgsql security definer set search_path = public as $$
+declare bal integer;
+begin
+  if cost <= 0 then raise exception 'bad cost'; end if;
+  perform pg_advisory_xact_lock(hashtext('gems:' || uid::text));
+  if exists (select 1 from gem_ledger where ref = 'buy:' || uid::text || ':' || item) then return -2; end if;
+  select coalesce(sum(delta), 0) into bal from gem_ledger where user_id = uid;
+  if bal < cost then return -1; end if;
+  insert into gem_ledger (user_id, delta, reason, ref) values (uid, -cost, 'buy:' || item, 'buy:' || uid::text || ':' || item);
+  return bal - cost;
+end $$;
+-- only the server (service role) may call it
+revoke execute on function public.spend_gems(uuid, integer, text) from public, anon, authenticated;
