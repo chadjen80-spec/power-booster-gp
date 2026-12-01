@@ -1603,7 +1603,8 @@
       const softMats = mats.map(m => m.isMeshStandardMaterial ? new THREE.MeshStandardMaterial({
         color: m.color, map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, roughness: Math.min(0.85, Math.max(0.4, m.roughness)),
         metalness: 0, emissive: lit(m) ? m.emissive : m.map ? 0x0b0b0b : m.color.clone().multiplyScalar(0.07),
-        emissiveIntensity: lit(m) ? Math.min(1, m.emissiveIntensity) * (def.neonGlow || 1) : 1, vertexColors: m.vertexColors,
+        // (Blender's Emission Strength above 1 is kept, up to 4, so a dark colour such as pink can still reach the bloom)
+        emissiveIntensity: lit(m) ? Math.min(4, m.emissiveIntensity) * (def.neonGlow || 1) : 1, vertexColors: m.vertexColors,
         transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, side: m.side }) : m);
       o.material = Array.isArray(o.material) ? softMats : softMats[0];
       // def.neonGlow: the neon painted on the model (knee lights, glove lights, suit stripes) glows, so a dark outfit
