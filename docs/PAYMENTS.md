@@ -68,11 +68,18 @@
 2. **SQL Editor** → New query → วางเนื้อหา `supabase/schema.sql` → **Run**
 3. **Authentication → URL Configuration**
    - Site URL: `https://power-booster-gp.onrender.com` (ลิงก์ Render ของคุณ)
-   - Redirect URLs: เพิ่มลิงก์ Render และ `http://localhost:3000`
-4. **Project Settings → API** จดค่า: Project URL, `anon` key, `service_role` key
-   (`service_role` เข้าถึงข้อมูลได้ทั้งหมด ห้ามใส่ในโค้ดเกมหรือส่งให้ใคร)
-5. ก่อนเปิดขายจริง: **Authentication → SMTP Settings** ตั้งค่าอีเมลของตัวเอง
-   (อีเมลของ Supabase เองส่งได้แค่ไม่กี่ฉบับต่อชั่วโมง ใช้ทดสอบเท่านั้น)
+   - Redirect URLs: เพิ่ม `https://power-booster-gp.onrender.com/**` และ `http://localhost:3000/**` (ต้องมี `/**`)
+     ถ้าไม่มี ลิงก์ในอีเมลจะพาไปที่ Site URL แทนเครื่องที่กดส่ง
+4. **Project Settings → API Keys → แท็บ "Legacy API keys"** จดค่า: `anon` key และ `service_role` key (ขึ้นต้น `eyJ...`)
+   ส่วน Project URL คือ `https://<project-ref>.supabase.co` (ไม่มี `/rest/v1/` ต่อท้าย)
+   - ใช้ชุด Legacy: โค้ดยังไม่รองรับคีย์แบบใหม่ `sb_publishable_...` / `sb_secret_...`
+   - `service_role` เข้าถึงข้อมูลได้ทั้งหมด ห้ามใส่ในโค้ดเกมหรือส่งให้ใคร
+5. **อีเมลเข้าสู่ระบบ:** **Authentication → Emails → SMTP Settings** เปิด Custom SMTP
+   (อีเมลของ Supabase เองส่งได้แค่ไม่กี่ฉบับต่อชั่วโมง) ตัวอย่างกับ [Resend](https://resend.com):
+   - Host `smtp.resend.com` · Port `465` · Username `resend` · Password = API key `re_...` (Resend → API Keys → Create, สิทธิ์ Sending access)
+   - Sender email: ช่วงทดสอบใช้ `onboarding@resend.dev` (ส่งถึงได้เฉพาะอีเมลที่ใช้สมัคร Resend)
+     ก่อนเปิดจริงต้องมีโดเมนของตัวเอง verify ใน Resend → Domains แล้วใช้ `no-reply@<โดเมน>`
+   - ใช้ `@gmail.com` หรือ `*.onrender.com` เป็นผู้ส่งไม่ได้ (ไม่ใช่โดเมนของเรา) จะขึ้น "Error sending confirmation email"
 
 ## 2. Stripe (รับเงิน)
 
@@ -91,11 +98,14 @@
 
 ทดสอบ webhook บนเครื่องด้วย [Stripe CLI](https://stripe.com/docs/stripe-cli):
 
-```bash
-stripe listen --forward-to localhost:3000/api/stripe-webhook
+```powershell
+irm https://cli.stripe.com/install.ps1 | iex   # ติดตั้ง (เปิด PowerShell หน้าต่างใหม่หลังติดตั้ง)
+stripe login
+stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,charge.refunded --forward-to localhost:3000/api/stripe-webhook
 ```
 
-ใช้ `whsec_...` ที่คำสั่งนี้พิมพ์ออกมาเป็น `STRIPE_WEBHOOK_SECRET` ใน `.env`
+Stripe CLI รุ่นใหม่ต้องระบุ `--events` ไม่อย่างนั้นจะขึ้น "must specify events to forward"
+ใช้ `whsec_...` จาก `stripe listen --print-secret` เป็น `STRIPE_WEBHOOK_SECRET` ใน `.env` และเปิด `stripe listen` ค้างไว้ระหว่างทดสอบ
 (ถ้าไม่ได้รันคำสั่งนี้ ระบบก็ยังให้ของได้ตอนผู้เล่นกลับจากหน้าจ่ายเงิน ผ่าน `/api/confirm`)
 
 **บน Render:** service → **Environment** → ใส่ `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
@@ -105,7 +115,8 @@ stripe listen --forward-to localhost:3000/api/stripe-webhook
 
 - บัตรทดสอบ: `4242 4242 4242 4242` วันหมดอายุอนาคตอะไรก็ได้ CVC 3 หลักอะไรก็ได้
 - พร้อมเพย์: หน้าทดสอบของ Stripe มีปุ่มจำลองว่าจ่ายสำเร็จ
-- ดูรายการที่ Stripe → Payments และ Supabase → Table Editor → `purchases`
+- เลขบัตรใส่ในหน้าชำระเงินที่เกมเปิดให้ (checkout.stripe.com) ไม่ใช่ใน Stripe Dashboard
+- ดูรายการที่ Stripe → Transactions และ Supabase → Table Editor → `purchases` / `gem_ledger`
 
 ## 5. ก่อนเปิดขายจริง
 
