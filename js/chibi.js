@@ -21,7 +21,7 @@
       style: 'ponytail', acc: 'none', skirt: true, shirt: 0xa01818, pants: 0x5a1010, shoes: 0x3a1a10, accent: 0xffc04a,
       board: 0x8a1a2a, boardAccent: 0xffc04a, flame: 0xff5a3a, stats: { speed: 4, accel: 4, handling: 3 } },
     // Neon (was "Dusk"): the id stays 'dusk' so saved progress and online play keep working; his model is models/dusk.glb
-    { id: 'dusk', scale: 1.25, art: 'icons/art/dusk.webp', artFace: [630, 440, 560], bangs: 'swept', ult: 'veil', name: 'Neon', title: 'ปีศาจรัตติกาล', skin: 0xfedbc3, hair: 0x1a1a24, eyes: 0xb060ff,
+    { id: 'dusk', scale: 1.25, art: 'icons/art/dusk.webp', artFace: [630, 440, 560], bangs: 'swept', ult: 'veil', name: 'Neon', title: 'เงานีออน', skin: 0xfedbc3, hair: 0x1a1a24, eyes: 0xb060ff,
       style: 'spiky', acc: 'horns', wings: true, shirt: 0x14141f, pants: 0x0c0c14, shoes: 0x1a1a26, accent: 0xff2bd6,
       // black cyber-surfer look: magenta and cyan neon on black, pink-violet jets
       board: 0x0c0c14, boardAccent: 0xff2bd6, boardAccent2: 0x22e6ff, flame: 0xc04dff, neonGlow: 1.6, stats: { speed: 5, accel: 2, handling: 3 } },
