@@ -489,8 +489,11 @@
   // character grid
   let portraits = {};
   // Characters with artwork (def.art, def.artFace = [centre x, centre y, square size] of the face in the picture's pixels)
-  // show a crop of it on their card instead of the rendered head
+  // show a crop of it on their card instead of the rendered head. Off for now: every card shows the rendered head
+  // (the artwork still slides in for the ultimate). Set CARD_ART = true to bring it back.
+  const CARD_ART = false;
   async function artPortraits() {
+    if (!CARD_ART) return;
     await Promise.all(PB.CHARACTERS.filter(c => c.art && c.artFace).map(async c => {
       try {
         // onload rather than decode(), which can stall; and never hold up the boot for more than a few seconds
