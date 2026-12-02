@@ -18,7 +18,7 @@
   const ULTS = {
     flame: { name: 'ทางไฟ', desc: 'ทิ้งไฟไว้ข้างหลัง ใครวิ่งทับจะช้าลง (โล่กันได้)', color: 0xff5a10 },
     glide: { name: 'ร่อนลม', desc: 'กระโดดลอยร่อนข้ามช่องว่างและสิ่งกีดขวาง', color: 0x5aff8a },
-    veil: { name: 'ล่องหน', desc: 'ล่องหน ไม่โดนโจมตี มิสไซล์ล็อกเป้าไม่ได้', color: 0x9a6aff },
+    veil: { name: 'ล่องหน', desc: 'ล่องหน ไม่โดนโจมตี มิสไซล์ล็อกเป้าไม่ได้', color: 0xff2bd6 },
     thruster: { name: 'ไฟไอพ่นยักษ์', desc: 'ไฟไอพ่นลูกใหญ่ ใครโดนชนจะกระเด็นและช้าลง (โล่กันได้)', color: 0x66ffee },
     ice: { name: 'ถนนน้ำแข็ง', desc: 'ทิ้งน้ำแข็งไว้ข้างหลัง ใครวิ่งทับจะลื่นไถล', color: 0x9ae8ff },
     storm: { name: 'ลมพายุ', desc: 'พายุหมุนรอบตัว ผลักคนใกล้ๆ ให้กระเด็นออกด้านข้าง', color: 0xd8f6ff },
@@ -1566,32 +1566,23 @@
         const a = (this.isPlayer ? 0.35 : 0.12) + Math.sin(race.time * 14) * 0.05;
         m.root.traverse(o => { if (o.isMesh && o.material && o.material.userData.veil) o.material.opacity = o.material.userData.veil.o * a; });
       }
-      // ...wrapped in a black wind aura: a shell of dark air streaming back around rider and board, fading in and out
-      if (veil || (m.veilAura && m.veilAura.visible)) {
-        if (!m.veilAura) { m.veilAura = makeVeilAura(); m.root.add(m.veilAura); }
-        const u = m.veilAura.material.uniforms;
-        u.uFade.value += ((veil ? 1 : 0) - u.uFade.value) * Math.min(1, dt * (veil ? 7 : 4));
-        u.uTime.value = race.time;
-        m.veilAura.visible = u.uFade.value > 0.02;
-      }
-      // ...and circled by wisps of shadow that rise as they turn, each living a short cycle so the ring keeps churning
-      if (veil || (m.shadowWisps && m.shadowWisps.visible)) {
-        if (!m.shadowWisps) { m.shadowWisps = makeShadowWisps(); m.root.add(m.shadowWisps); }
-        const w = m.shadowWisps, u = w.userData;
-        u.fade += ((veil ? 1 : 0) - u.fade) * Math.min(1, dt * (veil ? 6 : 3));
+      // ...and trailed by streaks of neon light, magenta and cyan, shooting back from around rider and board
+      if (veil || (m.neonStreaks && m.neonStreaks.visible)) {
+        if (!m.neonStreaks) { m.neonStreaks = makeNeonStreaks(); m.root.add(m.neonStreaks); }
+        const w = m.neonStreaks, u = w.userData;
+        u.fade += ((veil ? 1 : 0) - u.fade) * Math.min(1, dt * (veil ? 8 : 3));
         w.visible = u.fade > 0.02;
-        const see = this.isPlayer ? 0.7 : 0.45;   // veiled rivals stay hard to spot
+        const see = this.isPlayer ? 1 : 0.6;   // a veiled rival's light is fainter, so they stay hard to spot
         for (const it of u.items) {
-          const t = (race.time * 0.7 + it.ph) % 1, a = it.a + race.time * 3.2 + t * 1.2;   // t: 0..1 through one rise
-          const life = Math.sin(t * Math.PI), y = 0.2 + t * 3.2, r = it.r * (1 + 0.25 * t);
-          for (const s of [it.smoke, it.rim]) { s.position.set(Math.cos(a) * r, y, Math.sin(a) * r); s.scale.setScalar(it.k * (0.7 + 0.8 * t)); }
-          it.rim.scale.multiplyScalar(1.25);   // violet glow a little wider than the smoke it lights
-          it.smoke.material.opacity = Math.min(1, 1.3 * life) * u.fade * see;
-          it.rim.material.opacity = 0.9 * life * u.fade * see;
+          const t = (race.time * it.speed + it.ph) % 1;           // 0..1 through one dash
+          if (t < it.last) newStreakLane(it);                       // each dash leaves from a new spot round the rider
+          it.last = t;
+          const len = it.len * (0.4 + t);                          // stretches as it flies off
+          // back and outward from the rider (a fan, so the chase camera sees lines, not one bright column)
+          it.mesh.position.set(it.x + it.dir.x * t * 6.5, 1.6 + (it.y - 1.6) + it.dir.y * t * 6.5, 1 + it.dir.z * t * 6.5).addScaledVector(it.dir, len / 2);   // tail leaves from the rider, head leads
+          it.mesh.scale.set(it.w, it.w, len);
+          it.mesh.material.opacity = Math.sin(Math.min(1, t * 1.3) * Math.PI) * u.fade * see;
         }
-      }
-      if (veil && m.root.position.distanceTo(camera.position) < 150) {
-        this.swirl(m, { n: 2, strands: 2, spin: 3.2, r: [1.6, 2.4], y: [0.3, 3], up: 2, around: 3, life: 0.6, size: [0.35, 0.05], color: 0xa05aff });
       }
       if (ult === 'flame' || ult === 'ice') {   // drop a fire / ice patch behind the board every 0.12s
         this.fireAcc += dt;
@@ -1977,39 +1968,6 @@
     }
   }
 
-  // Shadow Veil aura: a bullet-shaped shell (rounded nose ahead, open behind) around rider and board. The shader draws
-  // smoky black air with a dim violet rim, and dashes of darker wind racing back along it with a slight swirl.
-  let veilGeo = null;
-  const VEIL_VS = `
-    varying vec3 vPos; varying vec3 vN; varying vec3 vView;
-    void main() {
-      vPos = position;
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      vN = normalize(normalMatrix * normal); vView = normalize(-mv.xyz);
-      gl_Position = projectionMatrix * mv;
-    }`;
-  const VEIL_FS = `
-    uniform float uTime, uFade; uniform vec3 uDark, uEdge;
-    varying vec3 vPos; varying vec3 vN; varying vec3 vView;
-    float hash(float n) { return fract(sin(n) * 43758.5453); }
-    void main() {
-      float rim = 1.0 - abs(dot(normalize(vN), normalize(vView)));
-      rim = pow(rim, 1.6);
-      float ang = atan(vPos.x, vPos.y - 1.55) / 6.2832 + 0.5;    // around the shell
-      float along = vPos.z;                                      // + is the nose
-      // wind dashes: 22 lanes around, each with its own phase and speed, swirling a little as they run back
-      float lanes = 22.0, lp = ang * lanes + along * 0.18 + uTime * 0.35;
-      float lane = floor(lp), r = hash(lane);
-      float across = 1.0 - abs(fract(lp) - 0.5) * 2.0;
-      float t = fract(along * (0.16 + r * 0.08) + uTime * (1.3 + r * 1.2) + r * 7.0);
-      float dash = smoothstep(0.0, 0.06, t) * smoothstep(0.55, 0.12, t) * pow(across, 5.0);
-      dash *= smoothstep(2.85, 2.1, along);                      // lanes meet at the tip: no starburst there
-      float nose = smoothstep(0.5, 2.6, along);                  // the front pushes the air: thicker
-      float tail = smoothstep(-3.1, -1.0, along);                // the open back fades out
-      float a = (0.05 + rim * 0.55 + dash * 0.6 + nose * 0.14) * tail * uFade;
-      vec3 col = mix(uDark, uEdge, clamp(rim * 0.6 + dash * 0.5, 0.0, 1.0));   // violet-tinged streaks still show at night
-      gl_FragColor = vec4(col, clamp(a, 0.0, 0.85));
-    }`;
   // Radiant Light glow: two additive sprites (a bright core and a wide soft halo) centred on Sunny's body
   let radiantTex = null;
   function makeRadiantGlow() {
@@ -2187,48 +2145,46 @@
     whirl.userData = { items, fade: 0 };
     return whirl;
   }
-  // Shadow Veil: wisps of shadow circling Dusk - dark smoky puffs edged with violet, drifting up as they orbit
-  const wispTex = {};
-  function wispTexture(kind) {
-    if (wispTex[kind]) return wispTex[kind];
-    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
-    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    if (kind === 'smoke') { gr.addColorStop(0, 'rgba(14,6,26,0.95)'); gr.addColorStop(0.55, 'rgba(30,12,50,0.6)'); gr.addColorStop(1, 'rgba(30,12,50,0)'); }
-    else { gr.addColorStop(0, 'rgba(170,100,255,0.5)'); gr.addColorStop(0.5, 'rgba(120,50,220,0.22)'); gr.addColorStop(1, 'rgba(90,30,200,0)'); }
-    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-    const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;   // keep the smoke truly dark
-    return (wispTex[kind] = tex);
-  }
-  function makeShadowWisps() {
-    const group = new THREE.Group(), items = [], n = 12;
-    for (let i = 0; i < n; i++) {
-      const smoke = new THREE.Sprite(new THREE.SpriteMaterial({ map: wispTexture('smoke'), transparent: true, opacity: 0, depthWrite: false }));
-      const rim = new THREE.Sprite(new THREE.SpriteMaterial({ map: wispTexture('rim'), transparent: true, opacity: 0, depthWrite: false,
-        blending: THREE.AdditiveBlending }));
-      smoke.userData.fx = rim.userData.fx = true;
-      group.add(smoke, rim);
-      items.push({ smoke, rim, a: i / n * Math.PI * 2, ph: Math.random(), r: 2.3 + Math.random() * 0.5, k: 1.2 + Math.random() * 0.8 });   // just outside the black wind shell
+
+  // Shadow Veil (Neon): thin streaks of light racing back past the rider - a bright core fading to a coloured tail.
+  // Each is two crossed ribbons so it reads from any camera angle; additive, so the bloom turns them into neon.
+  let neonGeo = null, neonTex = null;
+  function makeNeonStreaks() {
+    if (!neonGeo) {
+      // texture v=1 (the bright head) ends up at +Z, the front
+      const a = new THREE.PlaneGeometry(1, 1).rotateX(Math.PI / 2), v = new THREE.PlaneGeometry(1, 1).rotateX(Math.PI / 2).rotateZ(Math.PI / 2);
+      neonGeo = THREE.BufferGeometryUtils.mergeBufferGeometries([a, v]);   // flat + upright ribbon, 1 long along Z
+      const c = document.createElement('canvas'); c.width = 16; c.height = 128; const g = c.getContext('2d');
+      const along = g.createLinearGradient(0, 0, 0, 128);                 // v=1 (top) is the head, the tail fades out
+      along.addColorStop(0, 'rgba(255,255,255,1)'); along.addColorStop(0.15, 'rgba(255,255,255,0.9)'); along.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = along; g.fillRect(0, 0, 16, 128);
+      g.globalCompositeOperation = 'destination-in';                       // soft edges across the ribbon
+      const across = g.createLinearGradient(0, 0, 16, 0);
+      across.addColorStop(0, 'rgba(0,0,0,0)'); across.addColorStop(0.5, 'rgba(0,0,0,1)'); across.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = across; g.fillRect(0, 0, 16, 128);
+      neonTex = new THREE.CanvasTexture(c);
     }
+    const group = new THREE.Group(), items = [], cols = [0xff2bd6, 0x22e6ff, 0xff2bd6, 0x22e6ff, 0xc8f4ff];
+    for (let i = 0; i < 22; i++) {
+      const mat = new THREE.MeshBasicMaterial({ map: neonTex, color: cols[i % cols.length], transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const mesh = new THREE.Mesh(neonGeo, mat);
+      mesh.userData.fx = true; mesh.frustumCulled = false; mesh.renderOrder = 3;
+      group.add(mesh);
+      items.push({ mesh, ph: i / 22 + Math.random() * 0.05, speed: rand(1.6, 2.6), len: rand(2.2, 4.2), w: i % 5 === 4 ? 0.18 : rand(0.26, 0.4),
+        x: 0, y: 0, dir: null, last: 1 });
+    }
+    items.forEach(newStreakLane);
     group.userData = { items, fade: 0 };
     return group;
   }
-  function makeVeilAura() {
-    if (!veilGeo) {
-      // profile: (radius, z) from the nose back to the open tail; a lathe turns it round the Y axis, then Y -> forward
-      const prof = [[0.05, 2.9], [0.6, 2.8], [1.05, 2.45], [1.4, 1.8], [1.55, 1.0], [1.6, 0], [1.55, -1.4], [1.4, -3.1]]
-        .map(([r, z]) => new THREE.Vector2(r, z));
-      veilGeo = new THREE.LatheGeometry(prof, 40);
-      veilGeo.rotateX(Math.PI / 2);                 // lathe axis Y -> Z: the nose points forward (+Z, where the board heads)
-      veilGeo.scale(1, 1.05, 1);                    // a touch taller than wide: rider standing on the board
-      veilGeo.translate(0, 1.55, 0);
-      veilGeo.computeVertexNormals();
-    }
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uFade: { value: 0 }, uDark: { value: new THREE.Color(0x07040c) }, uEdge: { value: new THREE.Color(0x6a36b0) } },
-      vertexShader: VEIL_VS, fragmentShader: VEIL_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    const aura = new THREE.Mesh(veilGeo, mat);
-    aura.renderOrder = 3; aura.visible = false; aura.frustumCulled = false;
-    return aura;
+  // a streak's start round the rider's outline, and its heading: mostly straight back, splaying away from the body
+  const ZFWD = new V3(0, 0, 1);
+  function newStreakLane(it) {
+    const ang = rand(0, Math.PI * 2), rx = rand(1, 1.9), ry = rand(0.8, 1.5);
+    it.x = Math.cos(ang) * rx; it.y = Math.max(0.35, 1.6 + Math.sin(ang) * ry);
+    it.dir = new V3(it.x * 0.3, (it.y - 1.6) * 0.2, -1).normalize();
+    it.mesh.quaternion.setFromUnitVectors(ZFWD, it.dir);   // the ribbon's bright head (+Z) points the way it flies
   }
 
   // small arcs and sparks around a shocked rider
