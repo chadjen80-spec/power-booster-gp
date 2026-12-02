@@ -14,7 +14,12 @@
       let ws;
       try { ws = new WebSocket(`${proto}://${addr.replace(/^\w+:\/\//, '').replace(/\/+$/, '')}`); } catch (e) { reject(e); return; }
       const timer = setTimeout(() => { ws.close(); reject(new Error('timeout')); }, 5000);
-      ws.onopen = () => { clearTimeout(timer); net.ws = ws; resolve(); };
+      // say who is playing (js/econ.js) before anything else, so the server knows the account behind this socket
+      ws.onopen = async () => {
+        clearTimeout(timer); net.ws = ws;
+        if (net.hello) { try { net.send(await net.hello()); } catch (e) { /* play on as a guest */ } }
+        resolve();
+      };
       ws.onerror = () => { clearTimeout(timer); reject(new Error('connect failed')); };
       ws.onclose = () => {
         const was = net.ws === ws;

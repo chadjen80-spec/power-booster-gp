@@ -86,3 +86,46 @@ begin
 end $$;
 -- only the server (service role) may call it
 revoke execute on function public.spend_gems(uuid, integer, text) from public, anon, authenticated;
+
+-- ---------- 🪙 coins, skins and Season Pass of signed-in players (economy.js) ----------
+-- Safe to run again. One row per player, written only by the game server after checking the shared rules (js/rules.js),
+-- so a player can't give themselves coins from the browser. Guests keep their save in the browser.
+create table if not exists public.player_saves (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  coins integer not null default 200,
+  owned text[] not null default '{}',        -- skins bought with coins, Pass skins, the Starter Pack skin (gem skins: gem_ledger)
+  skin text not null default 'default',
+  pass jsonb not null default '{}',          -- { season, xp, free, prem, premium, day, missions, bonus }
+  granted bigint[] not null default '{}',    -- purchases (purchases.id) already paid out into this save
+  daily jsonb not null default '{}',         -- today's reward counters, against farming races: { day, soloCoins, soloRaces, soloAt, onlineCoins }
+  imported boolean not null default false,   -- a guest's browser save was brought in (once)
+  version integer not null default 0,        -- bumped on every write; a write from an older copy is refused
+  updated_at timestamptz not null default now()
+);
+alter table public.player_saves enable row level security;
+drop policy if exists "read own save" on public.player_saves;
+create policy "read own save" on public.player_saves for select using (auth.uid() = user_id);
+
+-- where coins and XP came from: 'solo', 'online', 'boss', 'pass', 'import', 'buy:<skin>'
+create table if not exists public.econ_log (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  reason text not null,
+  coins integer not null default 0,
+  xp integer not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists econ_log_user on public.econ_log (user_id, id);
+alter table public.econ_log enable row level security;
+
+-- online races the server stopped counting (speed, teleport, skipped road): for checking cheating reports
+create table if not exists public.race_flags (
+  id bigint generated always as identity primary key,
+  user_id uuid references auth.users (id) on delete set null,
+  name text,
+  track integer,
+  ranked boolean not null default false,
+  why text not null,
+  created_at timestamptz not null default now()
+);
+alter table public.race_flags enable row level security;

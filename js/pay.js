@@ -31,24 +31,21 @@
   }
   PB.toast = toast;
 
-  // pays out purchases this device hasn't granted yet (also restores them on a new device)
+  // what the account has bought; the server pays it out into the account's save (economy.js), which js/econ.js shows
   function apply(list) {
-    for (const p of list) {
-      pay.bought.add(p.product);
-      const prod = PB.shop.grantPurchase(p);
-      if (prod) toast(`🎁 ได้รับ ${prod.name}: ${prod.label}`);
-    }
+    const fresh = list.some(p => !pay.bought.has(p.product));
+    for (const p of list) pay.bought.add(p.product);
     changed();
+    if (fresh) PB.econ.refresh().catch(e => console.warn('[pay] save', e));
   }
   pay.sync = async () => { if (acc.user) apply((await acc.api('/api/purchases')).purchases); };
 
   // ---------- 💎 Gems ----------
   pay.gemPacks = () => Object.keys(pay.products).filter(id => pay.products[id].gems)
     .map(id => Object.assign({ id, x2: !!pay.bonus[id] }, pay.products[id])).sort((a, b) => a.amount - b.amount);
-  // the server's word on the wallet; items bought with gems are given on this device too (also after a device change)
+  // the server's word on the wallet (skins bought with gems show up in the account's save, js/econ.js)
   function setWallet(w) {
     pay.gems = w.gems; pay.bonus = w.bonus || {}; pay.history = w.history || [];
-    for (const id of w.owned || []) PB.shop.give(id);
     changed();
   }
   pay.syncWallet = async () => { if (acc.user) setWallet(await acc.api('/api/wallet')); };
@@ -56,6 +53,7 @@
   pay.buyItem = async item => {
     try { setWallet(await acc.api('/api/gems/buy', { method: 'POST', body: JSON.stringify({ item }) })); }
     catch (e) { if (e.status === 402 || e.status === 409) await pay.syncWallet().catch(() => {}); throw e; }
+    await PB.econ.refresh();
   };
   pay.buy = async product => {
     const { url } = await acc.api('/api/checkout', { method: 'POST', body: JSON.stringify({ product }) });
@@ -76,6 +74,7 @@
         const r = await acc.api('/api/confirm', { method: 'POST', body: JSON.stringify({ session: sid }) });
         apply(r.purchases);
         if (r.paid) {
+          await PB.econ.refresh().catch(e => console.warn('[pay] save', e));   // Starter Pack / Pass premium
           const before = pay.gems;
           await pay.syncWallet().catch(e => console.warn('[pay] wallet', e));
           if (pay.gems > before) toast(`💎 เติมสำเร็จ +${(pay.gems - before).toLocaleString()} Gems (คงเหลือ ${pay.gems.toLocaleString()})`);

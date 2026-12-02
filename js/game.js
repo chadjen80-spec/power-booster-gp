@@ -411,6 +411,21 @@
   });
   // the server's verdict on a ranked race; it can arrive before or after this player's results screen
   PB.net.on('rankedResult', m => { rk.result = m; renderRankedResult(); });
+  // online, signed in: what the server paid out after watching this player finish (it may come before the results screen)
+  PB.net.on('reward', m => {
+    if (m.save) PB.econ.apply(m.save);
+    if (!race || !race.online) return;
+    race.reward = m.error ? null : m.reward;
+    if (race.phase === 'done') renderReward(race.reward);
+  });
+  // the server caught this player's racer breaking the rules: it no longer counts, and pays nothing
+  PB.net.on('flagged', m => {
+    console.warn('[race] flagged by the server:', m.why);
+    if (!race || !race.online) return;
+    race.flagged = true;
+    bigMsg('⚠️ ข้อมูลการแข่งผิดปกติ', true);
+    if (race.phase === 'done') renderReward(null);
+  });
   function renderRankedResult() {
     const el = $('res-ranked'), m = rk.result;
     el.classList.toggle('hidden', !(race && race.ranked));
@@ -637,13 +652,20 @@
     }
     pickSkin(id); $('shop-msg').textContent = msg;
   }
-  $('btn-shop-act').addEventListener('click', () => {
-    const id = shopUI.sel, k = PB.shop.find(id);
+  $('btn-shop-act').addEventListener('click', async () => {
+    const id = shopUI.sel, k = PB.shop.find(id), act = $('btn-shop-act');
     if (!PB.shop.owns(id) && k.gem) { buyWithGems(id); return; }
     if (PB.shop.owns(id)) PB.shop.equip(id);
-    else if (!PB.shop.buy(id)) {
-      $('shop-msg').textContent = `เหรียญไม่พอ ขาดอีก 🪙 ${(k.price - PB.shop.coins).toLocaleString()} ลงแข่งเพื่อรับเหรียญ!`;
-      return;
+    else {
+      // signed in, the server takes the coins (economy.js); as a guest it happens in this browser
+      act.disabled = true; $('shop-msg').textContent = PB.shop.signedIn ? 'กำลังซื้อ...' : '';
+      const r = await PB.shop.buy(id);
+      act.disabled = false;
+      if (r !== 'ok') {
+        $('shop-msg').textContent = r === 'coins' ? `เหรียญไม่พอ ขาดอีก 🪙 ${(k.price - PB.shop.coins).toLocaleString()} ลงแข่งเพื่อรับเหรียญ!`
+          : 'ซื้อไม่สำเร็จ ลองใหม่อีกครั้ง';
+        return;
+      }
     }
     audio.sfx('finish');
     pickSkin(id);
@@ -687,16 +709,24 @@
       cols += `<div class="ps-col${t <= tier ? ' reached' : ''}${t === tier + 1 ? ' next' : ''}"><div class="ps-num">${t}</div>${cell(t, false)}${cell(t, true)}</div>`;
     }
     $('ps-track').innerHTML = cols;
-    $('ps-track').querySelectorAll('.ps-cell.ready').forEach(c => c.addEventListener('click', () => {
-      const rw = pass.claim(+c.dataset.tier, c.dataset.prem === '1');
-      if (rw) claimed([rw]);
-    }));
+    $('ps-track').querySelectorAll('.ps-cell.ready').forEach(c => c.addEventListener('click', () => claimTiers(+c.dataset.tier, c.dataset.prem === '1')));
     $('ps-claim').disabled = !pass.pending();
     const price = PB.pay.priceText(pass.PREMIUM_PRODUCT);
     $('ps-buy').textContent = pass.premium ? '✔ พรีเมียมแล้ว' : price ? `ปลดล็อก ${price}` : 'ปลดล็อกพรีเมียม';
     $('ps-buy').disabled = pass.premium;
     $('ps-login').classList.toggle('hidden', pass.premium || !PB.pay.enabled || !!PB.account.user || !$('ps-login').dataset.asked);
     updatePassBadge();
+  }
+  // claim one tier, or 'all'; signed in, the server hands the rewards out (economy.js)
+  let claiming = false;
+  async function claimTiers(tier, premium) {
+    if (claiming) return;
+    claiming = true; $('ps-claim').disabled = true;
+    try {
+      const got = await pass.claim(tier, premium);
+      if (got.length) claimed(got); else renderPass();
+    } catch (e) { $('ps-msg').textContent = 'รับรางวัลไม่สำเร็จ ลองใหม่อีกครั้ง'; renderPass(); }
+    claiming = false;
   }
   function claimed(list) {
     audio.sfx('finish');
@@ -712,7 +742,9 @@
     $('ps-track').scrollLeft = Math.max(0, next.offsetLeft - $('ps-track').clientWidth / 2);
   }
   $('btn-pass').addEventListener('click', () => { audio.init(); goScreen('pass'); });
-  $('ps-claim').addEventListener('click', () => { const got = pass.claimAll(); if (got.length) claimed(got); });
+  $('ps-claim').addEventListener('click', () => claimTiers('all'));
+  // the account's save changed (signed in / out, a purchase paid out, a reward): show it
+  PB.econ.onChange(() => { updatePassBadge(); if (state.screen === 'pass') renderPass(); if (state.screen === 'shop') pickSkin(shopUI.sel); });
   // premium Pass: real money through Stripe (js/pay.js); a signed-in account keeps it across devices
   $('ps-buy').addEventListener('click', async () => {
     const pay = PB.pay;
@@ -2552,6 +2584,8 @@
     audio.sfx('finish');
     const p = race.player;
     p.place = race.racers.filter(r => r.finished).length;
+    // online: this race's stats for the daily missions; sent before the finish report, which the server pays out on
+    if (race.online) PB.net.send({ t: 'stats', stats: race.stats });
     bigMsg(p.place === 1 ? 'WINNER! 🏆' : 'FINISH!', true);
     race.phase = 'finished';
     race.finishT = 3.5;
@@ -2565,18 +2599,49 @@
     $('res-title').textContent = p.place === 1 ? '🏆 ชนะเลิศ! 🏆' : `จบอันดับที่ ${p.place}`;
     renderResults();
     const online = race.online;
-    const coins = PB.shop.reward(p.place, state.diff, online);
-    const ps = PB.pass.recordRace({ place: p.place, online, stats: race.stats });
-    $('res-coins').innerHTML = `ได้รับ <b>🪙 +${coins + ps.coins}</b> <b class="xp">+${ps.xp} XP</b> <span>รวม 🪙 ${PB.shop.coins.toLocaleString()}</span>`;
-    $('res-pass').innerHTML = (ps.tierAfter > ps.tierBefore ? `<div class="tier-up">🎟️ Season Pass ขึ้น TIER ${ps.tierAfter}!${PB.pass.pending() ? ' ไปรับรางวัลได้เลย' : ''}</div>` : '') +
-      ps.completed.map(t => `<div>✅ ภารกิจสำเร็จ: ${t}</div>`).join('');
-    updatePassBadge();
+    $('res-pass').innerHTML = '';
+    if (!PB.shop.signedIn) {
+      // guest: coins and Pass XP are kept in this browser
+      const coins = PB.shop.guestReward(p.place, state.diff, online);
+      const ps = PB.pass.guestRecordRace({ place: p.place, online, stats: race.stats });
+      renderReward({ coins, xp: ps.xp, passCoins: ps.coins, completed: ps.completed, tierBefore: ps.tierBefore, tierAfter: ps.tierAfter });
+    } else if (online) {
+      // signed in online: the server pays out once it has watched this player finish (net 'reward' / 'flagged')
+      if (race.reward || race.flagged) renderReward(race.reward);
+      else {
+        $('res-coins').innerHTML = '<span>กำลังบันทึกรางวัลกับเซิร์ฟเวอร์...</span>';
+        const r = race;
+        setTimeout(() => { if (race === r && !r.reward && !r.flagged) $('res-coins').innerHTML = '<span>เซิร์ฟเวอร์นี้ไม่ได้บันทึกรางวัลให้บัญชีของคุณ</span>'; }, 10000);
+      }
+    } else {
+      // signed in against bots: the server pays out (it limits how fast and how much, see economy.js)
+      $('res-coins').innerHTML = '<span>กำลังบันทึกรางวัล...</span>';
+      const r = race;
+      PB.econ.soloRace({ place: p.place, diff: state.diff, stats: race.stats })
+        .then(rw => { if (race === r) renderReward(rw); })
+        .catch(e => {
+          if (race !== r) return;
+          $('res-coins').innerHTML = `<span>${e.status === 429 ? 'แข่งเร็วเกินไป รอบนี้ไม่ได้รับรางวัล' : 'บันทึกรางวัลไม่สำเร็จ'}</span>`;
+        });
+    }
     $('btn-again').textContent = race.ranked ? 'Ranked อีกรอบ' : online ? (PB.net.isHost() ? 'กลับล็อบบี้ (ทุกคน)' : 'กลับล็อบบี้') : 'แข่งอีกครั้ง';
     $('btn-tracks').classList.toggle('hidden', online || !!race.ranked);
     $('btn-chars').classList.toggle('hidden', online || !!race.ranked);
     renderRankedResult();
     $('scr-results').classList.add('show');
     audio.stopEngine();
+  }
+  // what a race paid: { coins, xp, passCoins, completed, tierBefore, tierAfter, capped }; null when the server refused it
+  function renderReward(rw) {
+    if (!rw) {
+      $('res-coins').innerHTML = `<span>${race && race.flagged ? '⚠️ เซิร์ฟเวอร์ตรวจพบข้อมูลการแข่งผิดปกติ รอบนี้ไม่ได้รับรางวัล' : 'รอบนี้ไม่ได้รับรางวัล'}</span>`;
+      return;
+    }
+    $('res-coins').innerHTML = `ได้รับ <b>🪙 +${(rw.coins + (rw.passCoins || 0)).toLocaleString()}</b>` + (rw.xp ? ` <b class="xp">+${rw.xp} XP</b>` : '') +
+      ` <span>รวม 🪙 ${PB.shop.coins.toLocaleString()}</span>` + (rw.capped ? ' <span>(ถึงเพดานเหรียญจากการแข่งของวันนี้แล้ว)</span>' : '');
+    $('res-pass').innerHTML = (rw.tierAfter > rw.tierBefore ? `<div class="tier-up">🎟️ Season Pass ขึ้น TIER ${rw.tierAfter}!${PB.pass.pending() ? ' ไปรับรางวัลได้เลย' : ''}</div>` : '') +
+      (rw.completed || []).map(t => `<div>✅ ภารกิจสำเร็จ: ${t}</div>`).join('');
+    updatePassBadge();
   }
   // online the table keeps filling in as other players cross the line
   function renderResults() {
@@ -2773,9 +2838,15 @@
     $('res-title').textContent = won ? '🏁 หนีรอดสำเร็จ!' : '💀 GAME OVER';
     $('res-body').innerHTML = `<tr class="me"><td>${won ? '🏁' : '💀'}</td><td>${esc(p.name)} (คุณ)</td>` +
       `<td>${won ? fmtTime(p.finishTime) : `ไปได้ ${Math.round(frac * 100)}%`}</td></tr>`;
-    if (won) {
-      const coins = PB.shop.reward(1, state.diff, false);
+    if (won && !PB.shop.signedIn) {
+      const coins = PB.shop.guestReward(1, state.diff, false);
       $('res-coins').innerHTML = `ได้รับ <b>🪙 +${coins}</b> <span>รวม 🪙 ${PB.shop.coins.toLocaleString()}</span>`;
+    } else if (won) {
+      $('res-coins').innerHTML = '<span>กำลังบันทึกรางวัล...</span>';
+      const r = race;
+      PB.econ.soloRace({ place: 1, diff: state.diff, boss: true })
+        .then(rw => { if (race === r) $('res-coins').innerHTML = `ได้รับ <b>🪙 +${rw.coins}</b> <span>รวม 🪙 ${PB.shop.coins.toLocaleString()}</span>`; })
+        .catch(e => { if (race === r) $('res-coins').innerHTML = `<span>${e.status === 429 ? 'เล่นเร็วเกินไป รอบนี้ไม่ได้รับรางวัล' : 'บันทึกรางวัลไม่สำเร็จ'}</span>`; });
     } else {
       $('res-coins').innerHTML = `<span>${B.over === 'fish' ? 'โดนลูกปลาไฟฟ้าช็อต' : 'ปลาตะพัดยักษ์ไล่ทัน'} — หลบให้ดีแล้วลองใหม่!</span>`;
     }

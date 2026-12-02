@@ -190,3 +190,4 @@ exports.handle = (req, res, url) => {
 exports.enabled = enabled;
 exports.json = json;
 exports.userFrom = userFrom;
+exports.readBody = readBody;
