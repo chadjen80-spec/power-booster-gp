@@ -4,6 +4,7 @@ services:
   - type: web
     name: power-booster-gp
     runtime: node
+    region: singapore   # closest to players in Thailand; Render can't move an existing service, create a new one
     plan: free
     buildCommand: npm ci
     startCommand: npm start
