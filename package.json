@@ -12,6 +12,7 @@
     "start": "node server.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
     "stripe": "^23.1.0",
     "three": "0.147.0",
     "ws": "^8.18.0"

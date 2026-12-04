@@ -253,7 +253,8 @@
 
     // --- jumps, gaps and holes ---
     const gaps = [], ramps = [], holes = [];
-    for (const f of FEATURES[def.features || def.theme] || []) {
+    // AI-designed tracks (trackai.js) carry their own jumps in featureList
+    for (const f of def.featureList || FEATURES[def.features || def.theme] || []) {
       const i0 = Math.floor(f.at * N);
       if (f.type === 'jump') {
         ramps.push({ i0, i1: i0 + RAMP_LEN });

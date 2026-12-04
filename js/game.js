@@ -871,9 +871,62 @@
   pay.onChange = () => { payChanged(); renderTopup(); if (state.screen === 'shop') buildShopGrid(); };
   showGems();
 
-  // track grid with minimap previews
-  function buildTrackGrid() {
+  // ---------------- AI Track Designer (trackai.js on the server) ----------------
+  // Tracks Claude designed for this player are kept in this browser (newest first) and raced solo like any track;
+  // online rooms and Ranked only use the built-in tracks, which the server knows (raceguard.js).
+  const AI_KEY = 'pb-ai-tracks', AI_MAX = 8, BUILTIN_TRACKS = PB.TRACKS.length;
+  const aiTracks = (() => { try { const a = JSON.parse(localStorage.getItem(AI_KEY)); return Array.isArray(a) ? a.slice(0, AI_MAX) : []; } catch (e) { return []; } })();
+  const saveAiTracks = () => { try { localStorage.setItem(AI_KEY, JSON.stringify(aiTracks)); } catch (e) { /* storage full or off */ } };
+  // PB.TRACKS = the built-in tracks, then the AI ones; state.trackIdx indexes it
+  function syncAiTracks() { PB.TRACKS.length = BUILTIN_TRACKS; PB.TRACKS.push(...aiTracks); }
+  syncAiTracks();
+  let aiAvailable = false;
+  PB.account.ready.then(() => { aiAvailable = !!PB.account.config.aiTracks; if (state.screen === 'track') renderTrackCards(); });
+  function openAiDesigner() {
+    $('ai-msg').classList.remove('busy');
+    $('ai-msg').textContent = aiAvailable ? '' : 'เซิร์ฟเวอร์นี้ยังไม่เปิดระบบ AI ออกแบบด่าน';
+    $('ai-go').disabled = !aiAvailable;
+    $('ai-track').classList.remove('hidden');
+    if (aiAvailable) $('ai-prompt').focus();
+  }
+  $('ai-close').addEventListener('click', () => { if (!$('ai-go').dataset.busy) $('ai-track').classList.add('hidden'); });
+  document.querySelectorAll('[data-idea]').forEach(b => b.addEventListener('click', () => { audio.sfx('select'); $('ai-prompt').value = b.dataset.idea; }));
+  $('ai-go').addEventListener('click', async () => {
+    const prompt = $('ai-prompt').value.trim();
+    if (prompt.length < 3) { $('ai-msg').textContent = 'พิมพ์บอกก่อนว่าอยากได้ด่านแบบไหน'; return; }
+    audio.sfx('select');
+    const go = $('ai-go'), msg = $('ai-msg');
+    go.disabled = true; go.dataset.busy = '1';
+    msg.textContent = 'AI กำลังออกแบบด่าน (ประมาณ 20-60 วินาที)'; msg.classList.add('busy');
+    try {
+      const r = await fetch('/api/track/design', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok || !body.track) throw new Error(body.error || 'HTTP ' + r.status);
+      const t = body.track;
+      aiTracks.unshift(t); aiTracks.length = Math.min(aiTracks.length, AI_MAX);
+      saveAiTracks(); syncAiTracks();
+      state.trackIdx = BUILTIN_TRACKS;   // the new track, first of the AI ones
+      renderTrackCards();
+      $('ai-track').classList.add('hidden');
+      audio.sfx('finish');
+      $('ai-prompt').value = '';
+    } catch (e) {
+      msg.textContent = /^[฀-๿]/.test(e.message) ? e.message : 'สร้างด่านไม่สำเร็จ ลองใหม่อีกครั้ง';
+    } finally {
+      msg.classList.remove('busy'); go.disabled = false; delete go.dataset.busy;
+    }
+  });
+
+  // track grid with minimap previews; the first card opens the AI Track Designer
+  function renderTrackCards() {
     const grid = $('track-grid');
+    grid.innerHTML = '';
+    if (state.trackIdx >= PB.TRACKS.length) state.trackIdx = 0;
+    const make = document.createElement('div');
+    make.className = 'track-card ai-new';
+    make.innerHTML = '<div class="ai-spark">✨</div><h3>AI สร้างด่าน</h3><div class="th">พิมพ์บอก แล้ว AI ออกแบบให้</div>';
+    make.addEventListener('click', () => { audio.sfx('select'); openAiDesigner(); });
+    grid.appendChild(make);
     PB.TRACKS.forEach((t, i) => {
       const d = document.createElement('div');
       d.className = 'track-card' + (i === state.trackIdx ? ' sel' : '');
@@ -886,13 +939,27 @@
       ctx.fillStyle = gr; ctx.fillRect(0, 0, 280, 200);
       drawPath(ctx, pts, 280, 200, 22, t.theme === 'neon' ? '#22f0ff' : '#ffffff', 7);
       d.appendChild(cv);
-      d.insertAdjacentHTML('beforeend', `<h3>${t.name}</h3><div class="th">${t.th}</div><p>${t.desc}</p>`);
+      d.insertAdjacentHTML('beforeend', `<h3>${esc(t.name)}</h3><div class="th">${esc(t.th)}</div><p>${esc(t.desc || '')}</p>`);
+      if (t.ai) {
+        // made by the AI Track Designer: labelled as such, with what the player asked for, and can be removed
+        d.insertAdjacentHTML('beforeend', '<span class="ai-badge">✨ AI</span><button class="ai-del" title="ลบด่านนี้" aria-label="ลบด่านนี้">✕</button>');
+        d.title = 'ออกแบบโดย AI จากคำขอ: ' + (t.prompt || '');
+        d.querySelector('.ai-del').addEventListener('click', e => {
+          e.stopPropagation(); audio.sfx('select');
+          aiTracks.splice(i - BUILTIN_TRACKS, 1); saveAiTracks(); syncAiTracks();
+          if (state.trackIdx >= i) state.trackIdx = Math.max(0, state.trackIdx === i ? 0 : state.trackIdx - 1);
+          renderTrackCards();
+        });
+      }
       d.addEventListener('click', () => {
         audio.sfx('select'); state.trackIdx = i;
-        document.querySelectorAll('.track-card').forEach((e, k) => e.classList.toggle('sel', k === i));
+        grid.querySelectorAll('.track-card').forEach(e => e.classList.toggle('sel', e === d));
       });
       grid.appendChild(d);
     });
+  }
+  function buildTrackGrid() {
+    renderTrackCards();
     // items on / off: off means no item boxes on the track (boost pads and the Booster still work)
     document.querySelectorAll('[data-items]').forEach(b => {
       b.classList.toggle('sel', (b.dataset.items === '1') === state.items);

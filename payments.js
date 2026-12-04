@@ -103,7 +103,8 @@ async function wallet(userId) {
 async function route(req, res, url) {
   if (url === '/api/config' && req.method === 'GET') {
     // accounts: sign-in for Ranked and purchases. The anon key is public by design; row level security protects the data.
-    const cfg = { accounts: sb.enabled, payments: enabled };
+    // aiTracks: the AI Track Designer (trackai.js) has a Claude API key
+    const cfg = { accounts: sb.enabled, payments: enabled, aiTracks: !!env.ANTHROPIC_API_KEY };
     if (sb.enabled) Object.assign(cfg, { supabaseUrl: env.SUPABASE_URL, supabaseAnonKey: env.SUPABASE_ANON_KEY });
     if (enabled) {
       cfg.products = Object.fromEntries(Object.entries(PRODUCTS).map(([id, p]) => [id, { amount: p.amount, currency: p.currency, gems: p.gems }]));

@@ -252,6 +252,25 @@
   <div class="panel center-panel">
     <h2>เลือกด่าน</h2>
     <div id="track-grid" class="track-grid"></div>
+    <!-- AI Track Designer (js/game.js, trackai.js on the server): a player's description becomes a track -->
+    <div id="ai-track" class="ai-track hidden" role="dialog" aria-labelledby="ai-title">
+      <div class="ai-box">
+        <h3 id="ai-title">✨ ให้ AI ออกแบบด่าน</h3>
+        <p class="ai-sub">พิมพ์บอกว่าอยากได้ด่านแบบไหน AI (Claude โดย Anthropic) จะออกแบบเส้นทาง ความสูง ความกว้าง จุดกระโดด และธีมให้ แล้วลงแข่งได้ทันที</p>
+        <textarea id="ai-prompt" maxlength="300" rows="3" placeholder="เช่น ด่านภูเขาไฟ โค้งหักศอกเยอะ มีกระโดดข้ามลาวา 3 จุด"></textarea>
+        <div class="ai-ideas">
+          <button class="chip" data-idea="สนามรูปหัวใจริมทะเล โค้งกว้าง เหมาะกับมือใหม่">💗 หัวใจริมทะเล</button>
+          <button class="chip" data-idea="เมืองนีออนยามค่ำ ทางตรงยาวมาก ๆ สลับโค้งหักศอก ซิ่งสุดทาง">🌃 นีออนทางตรงยาว</button>
+          <button class="chip" data-idea="ถนนลอยฟ้าเหนือเมฆ กระโดดข้ามช่องว่างเยอะ ๆ ท้าทายสุด ๆ">☁️ กระโดดลอยฟ้า</button>
+          <button class="chip" data-idea="ภูเขาน้ำแข็ง ถนนคดเคี้ยวเหมือนงู ขึ้นลงเนิน">🐍 งูน้ำแข็ง</button>
+        </div>
+        <div id="ai-msg" class="ai-msg" aria-live="polite"></div>
+        <div class="row">
+          <button class="btn ghost" id="ai-close">ปิด</button>
+          <button class="btn big" id="ai-go">✨ สร้างด่าน</button>
+        </div>
+      </div>
+    </div>
     <!-- race options sit side by side under the tracks; the track list scrolls inside the panel if space runs out -->
     <div class="race-opts">
       <div class="diff-row">
