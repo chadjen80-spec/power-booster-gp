@@ -39,6 +39,7 @@
   <!-- play modes, stacked on the left so the character stays in view on the right -->
   <nav class="t-menu">
     <div class="t-label">เลือกโหมด</div>
+    <button class="btn big tut-btn" id="btn-tutorial">🎓 บทสอนมือใหม่ <small>1 นาที</small></button>
     <button class="btn big" id="btn-start">▶ เล่นคนเดียว</button>
     <button class="btn big alt" id="btn-online">🌐 เล่นออนไลน์</button>
     <button class="btn big rank" id="btn-ranked">🏆 Ranked</button>
@@ -369,6 +370,21 @@
   </div>
   <div id="big-msg"></div>
   <div id="start-tip" class="hidden">กดเร่งตอนขึ้น GO! = ออกตัว BOOST Lv.3 🚀</div>
+  <!-- tutorial (js/game.js): one step at a time, each done by doing it -->
+  <div id="tut" class="tut hidden" aria-live="polite">
+    <div class="tut-head"><span class="tut-step" id="tut-step"></span><span class="tut-title" id="tut-title"></span></div>
+    <div class="tut-text" id="tut-text"></div>
+    <div class="tut-bar"><i id="tut-bar"></i></div>
+    <button class="chip tut-skip" id="tut-skip">ข้าม ▶</button>
+  </div>
+  <div id="tut-done" class="tut-done hidden">
+    <h3>🎉 เก่งมาก! พร้อมแข่งจริงแล้ว</h3>
+    <p>เร่ง • เลี้ยว • ดริฟต์รับเทอร์โบ • Booster 3 จังหวะ • ไอเท็ม • ท่าไม้ตาย<br>เก็บไอเท็มโจมตีคู่แข่ง แล้วเข้าเส้นชัยเป็นที่ 1 ใน 3 รอบ!</p>
+    <div class="row">
+      <button class="btn ghost" id="tut-menu">กลับเมนู</button>
+      <button class="btn big" id="tut-race">🏁 แข่งจริงเลย</button>
+    </div>
+  </div>
   <div id="wrong-way" class="hidden">⟲ WRONG WAY</div>
   <!-- touch controls (phones / tablets) -->
   <div id="touch-ui">

@@ -219,7 +219,7 @@
   $('btn-shop').addEventListener('click', () => { audio.init(); goScreen('shop'); });
   $('btn-race').addEventListener('click', () => startRace());
   $('btn-resume').addEventListener('click', () => togglePause(false));
-  $('btn-restart').addEventListener('click', () => startRace(null, { boss: !!(race && race.bossMode) }));
+  $('btn-restart').addEventListener('click', () => startRace(null, { boss: !!(race && race.bossMode), tutorial: !!(race && race.tutorial) }));
   $('btn-quit').addEventListener('click', () => { leaveOnline(); goScreen('title'); });
   $('btn-again').addEventListener('click', () => {
     if (race && race.ranked) { leaveOnline(); goScreen('ranked'); return; }   // a ranked room is for one race
@@ -2555,11 +2555,11 @@
     $('hud').classList.remove('hidden');
     state.screen = 'race';
     const scene = new THREE.Scene();
-    const tdef = opts.boss ? PB.BOSS_TRACK : PB.TRACKS[state.trackIdx];
+    const tdef = opts.boss ? PB.BOSS_TRACK : PB.TRACKS[opts.tutorial ? 0 : state.trackIdx];   // the tutorial always runs on Coral Cove
     const track = PB.buildTrack(tdef, scene);
     race = { scene, track, racers: [], boxes: [], projectiles: [], mines: [], effects: [], fires: [], bolts: [], time: 0, phase: 'countdown', cd: 4.2, stats: {},
       shake: 0, flash: 0, paused: false, standingsT: 0, finishT: 0, camPos: null, camLook: null,
-      online: !!grid && PB.net.connected(), pidSeq: 0, netT: 0, start: { state: 'wait' }, laps: opts.boss ? 1 : LAPS, bossMode: !!opts.boss };
+      online: !!grid && PB.net.connected(), pidSeq: 0, netT: 0, start: { state: 'wait' }, laps: opts.boss ? 1 : opts.tutorial ? 999 : LAPS, bossMode: !!opts.boss, tutorial: !!opts.tutorial };
     document.body.classList.toggle('boss-mode', !!opts.boss);
     race.particles = new PB.fx.Particles(scene, Q.particles);
     scene.add(camera);                       // speed lines ride on the camera
@@ -2569,7 +2569,7 @@
     post.u.uSat.value = th.grade.sat; post.u.uContrast.value = th.grade.contrast;
 
     // grid: 4 rows x 2. Solo: 7 random bots and the player starts at the back
-    if (!grid && opts.boss) {   // boss stage: just you (and the fish)
+    if (!grid && (opts.boss || opts.tutorial)) {   // boss stage: just you (and the fish); the tutorial: just you
       grid = [{ id: 'me', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, bot: false, local: true }];
     }
     if (!grid) {
@@ -2582,7 +2582,7 @@
       const ch = PB.CHARACTERS.find(c => c.id === g.char) || PB.CHARACTERS[0];
       const row = Math.floor(i / 2), col = i % 2;
       const idx = track.N - 4 - row * 5;
-      const lat = opts.boss ? 0 : (col ? -1 : 1) * track.W * 0.4 + (row % 2 ? 1.5 : -1.5);
+      const lat = opts.boss || opts.tutorial ? 0 : (col ? -1 : 1) * track.W * 0.4 + (row % 2 ? 1.5 : -1.5);
       const mine = g.id === myId;
       // stat tuning: offline our own racer uses the saved tuning; online every racer uses the server's verdict
       // (g.tune: checked against the rules, always null in Ranked), so a tuning the server refused never races
@@ -2598,7 +2598,7 @@
     if (opts.boss) setupBoss();
 
     // item boxes (none when items are switched off; the Boss Stage always has its shields and turbos)
-    race.items = !!opts.boss || state.items !== false;
+    race.items = !!opts.boss || !!opts.tutorial || state.items !== false;
     document.querySelector('.hud-item').classList.toggle('hidden', !race.items);
     document.querySelector('.t-item').classList.toggle('hidden', !race.items);
     const mat = itemBoxMaterial();
@@ -2621,11 +2621,13 @@
     audio.startEngine();
     snapCamera();
     if (opts.boss) bigMsg('หนีให้ถึง GOAL!', true); else bigMsg('', false);
+    if (opts.tutorial) tutorialStart();
   }
 
   function endRace() {
     if (!race) return;
     $('start-tip').classList.add('hidden');
+    $('tut').classList.add('hidden'); $('tut-done').classList.add('hidden'); tut.i = -1;
     document.body.classList.remove('boss-mode');
     audio.stopEngine();
     race.lines.dispose();
@@ -2721,6 +2723,79 @@
     return race.racers.slice().sort((a, b) => b.progressTotal() - a.progressTotal());
   }
 
+
+  // ---------------- tutorial: a practice run on Coral Cove, one skill at a time, each finished by doing it ----------------
+  // need: seconds of doing it (check returns dt while it's being done) or a count of a race stat (count). enter: set up
+  // the step (a full Booster gauge, a full ultimate). The run has no bots and no finish, and pays nothing.
+  const TUT_KEY = 'pb-tutorial-done';
+  const TUT = [
+    { title: 'เร่งความเร็ว', need: 2, check: (p, dt) => (p.speed > 40 ? dt : 0),
+      keys: 'กด <b>W</b> หรือ <b>↑</b> ค้างไว้ เพื่อพุ่งไปข้างหน้า', touch: 'กดปุ่ม <b>เร่ง</b> ค้างไว้ เพื่อพุ่งไปข้างหน้า' },
+    { title: 'เลี้ยว', need: 1.5, check: (p, dt) => (Math.abs(p.input.steer) > 0.3 && p.speed > 15 ? dt : 0),
+      keys: 'กด <b>A / D</b> หรือ <b>← →</b> เลี้ยวตามโค้ง', touch: '<b>ลากนิ้วซ้าย</b> ไปทางซ้าย-ขวา เพื่อเลี้ยวตามโค้ง' },
+    { title: 'ดริฟต์รับเทอร์โบ', need: 2, count: 'drift',
+      keys: 'ตอนเลี้ยว กด <b>Space</b> ค้างให้บอร์ดไถลข้าง แล้ว<b>ปล่อย</b> = ได้เทอร์โบ 🔥 (ทำ 2 ครั้ง)',
+      touch: 'ตอนเลี้ยว กดปุ่ม <b>ดริฟต์</b> ค้างให้บอร์ดไถลข้าง แล้ว<b>ปล่อย</b> = ได้เทอร์โบ 🔥 (ทำ 2 ครั้ง)' },
+    // Lv.3 counts however it was reached (a boost pad also jumps straight to Lv.3)
+    { title: 'BOOSTER 3 จังหวะ', need: 1, check: p => (p.stage >= 3 ? 1 : 0), enter: p => { p.gauge = 100; },
+      keys: 'เกจ BOOSTER เต็มแล้ว! กด <b>Shift</b> ครั้งเดียว แล้วรอแรงขึ้นเอง Lv.1 → Lv.2 → <b>Lv.3</b>',
+      touch: 'เกจ BOOSTER เต็มแล้ว! กดปุ่ม <b>BOOST</b> ครั้งเดียว แล้วรอแรงขึ้นเอง Lv.1 → Lv.2 → <b>Lv.3</b>' },
+    { title: 'ไอเท็ม', need: 1, count: 'items',
+      keys: 'วิ่งชน<b>กล่องไอเท็ม</b> 🎁 บนถนน แล้วกด <b>E</b> เพื่อใช้ (จรวด ระเบิด โล่ ...)',
+      touch: 'วิ่งชน<b>กล่องไอเท็ม</b> 🎁 บนถนน แล้วกดปุ่ม <b>ไอเทม</b> เพื่อใช้ (จรวด ระเบิด โล่ ...)' },
+    { title: '★ ท่าไม้ตาย', need: 1, check: p => (p.stage === 4 ? 1 : 0), enter: p => { p.gauge = 100; p.ult = 100; }, skip: p => !p.def.ult,
+      keys: 'เกจ BOOSTER และเกจ ★ เต็มทั้งคู่ → กด <b>Shift</b> ผ่าน Lv.3 ไปให้ได้ จะปล่อย <b>{ult}</b>!',
+      touch: 'เกจ BOOSTER และเกจ ★ เต็มทั้งคู่ → กดปุ่ม <b>BOOST</b> ผ่าน Lv.3 ไปให้ได้ จะปล่อย <b>{ult}</b>!' },
+  ];
+  const tut = { i: -1, prog: 0, base: 0, okT: 0 };
+  function tutorialStart() {
+    tut.i = -1;
+    $('tut-done').classList.add('hidden');
+    $('tut').classList.remove('hidden');
+    tutNext();
+  }
+  function tutNext() {
+    const p = race.player;
+    do tut.i++; while (tut.i < TUT.length && TUT[tut.i].skip && TUT[tut.i].skip(p));
+    if (tut.i >= TUT.length) { tutFinish(); return; }
+    const s = TUT[tut.i];
+    tut.prog = 0; tut.okT = 0; tut.base = s.count ? race.stats[s.count] || 0 : 0;
+    if (s.enter) s.enter(p);
+    const ult = p.def.ult && ULTS[p.def.ult] ? ULTS[p.def.ult].name : '';
+    $('tut').classList.remove('ok');
+    $('tut-step').textContent = `${tut.i + 1}/${TUT.length}`;
+    $('tut-title').textContent = s.title;
+    $('tut-text').innerHTML = (vin.touch ? s.touch : s.keys).replace('{ult}', esc(ult));
+    $('tut-bar').style.width = '0%';
+  }
+  function updateTutorial(dt) {
+    if (tut.i < 0 || tut.i >= TUT.length || race.phase === 'countdown') return;
+    const s = TUT[tut.i], p = race.player;
+    if (tut.okT > 0) { tut.okT -= dt; if (tut.okT <= 0) tutNext(); return; }
+    if (s.count) tut.prog = (race.stats[s.count] || 0) - tut.base;
+    else tut.prog += s.check(p, dt);
+    if (s.enter && p.stage === 0 && p.gauge < 100) s.enter(p);   // used it up without finishing the step: try again
+    $('tut-bar').style.width = Math.min(100, (tut.prog / s.need) * 100) + '%';
+    if (tut.prog >= s.need) {
+      tut.okT = 1.4;
+      $('tut').classList.add('ok');
+      $('tut-text').innerHTML = '✅ เยี่ยมมาก!';
+      audio.sfx('lap');
+    }
+  }
+  function tutFinish() {
+    $('tut').classList.add('hidden');
+    $('tut-done').classList.remove('hidden');
+    store.set(TUT_KEY, '1');
+    markTutorialButton();
+  }
+  // new players see the tutorial button pulse until they have finished it once
+  function markTutorialButton() { $('btn-tutorial').classList.toggle('new', store.get(TUT_KEY) !== '1'); }
+  markTutorialButton();
+  $('btn-tutorial').addEventListener('click', () => { audio.init(); leaveOnline(); state.mode = 'solo'; startRace(null, { tutorial: true }); });
+  $('tut-skip').addEventListener('click', () => { if (race && race.tutorial && tut.okT <= 0) { audio.sfx('select'); tutNext(); } });
+  $('tut-race').addEventListener('click', () => { state.mode = 'solo'; goScreen('track'); });
+  $('tut-menu').addEventListener('click', () => goScreen('title'));
 
   // ---------------- Boss Stage: escape the giant electric arowana ----------------
   // You auto-run along the road and only dodge left/right; the camera looks back at the chase.
@@ -3214,6 +3289,7 @@
     for (const r of race.racers) r.update(dt, race.track, canControl);
     sortedRacers().forEach((r, i) => { r.place = i + 1; });
     if (race.bossMode) updateBoss(dt);
+    if (race.tutorial) updateTutorial(dt);
     updateWorldObjects(dt);
     race.particles.update(dt);
 

@@ -271,6 +271,41 @@ body.touch #ult-art { height: 60vh; }
 #big-msg.small { font-size: clamp(26px, 5vw, 56px); }
 #start-tip { position: absolute; left: 0; right: 0; top: 52%; text-align: center; font-family: 'Kanit', sans-serif; font-weight: 600;
   font-size: clamp(15px, 2.4vw, 24px); color: #fff; text-shadow: 0 0 10px #ff3ad0, 0 2px 0 #2a0a4a; animation: pulse 1s infinite; pointer-events: none; }
+/* tutorial: the coach card at the top, and the "well done" panel */
+.tut { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(520px, 62vw);
+  padding: 12px 16px 14px; border-radius: 16px; background: rgba(12, 6, 32, 0.82); border: 2px solid var(--gold);
+  box-shadow: 0 0 24px rgba(255, 210, 58, 0.45); font-family: 'Kanit', sans-serif; color: #fff; z-index: 6; }
+.tut.ok { border-color: #3aff9a; box-shadow: 0 0 28px rgba(58, 255, 154, 0.6); }
+.tut-head { display: flex; gap: 10px; align-items: baseline; }
+.tut-step { font-family: 'Orbitron', sans-serif; font-size: 13px; color: var(--gold); white-space: nowrap; }
+.tut-title { font-size: 20px; font-weight: 700; }
+.tut-text { font-size: 16px; margin-top: 4px; line-height: 1.4; }
+.tut-text b { color: var(--gold); }
+.tut-bar { height: 6px; margin-top: 8px; border-radius: 6px; background: rgba(255,255,255,0.15); overflow: hidden; }
+.tut-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold), #3aff9a); transition: width .2s; }
+.tut-skip { position: absolute; right: 10px; top: 10px; font-size: 12px; padding: 2px 10px; pointer-events: auto; }
+.tut-done { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, 90vw); padding: 22px;
+  border-radius: 18px; text-align: center; background: var(--panel); border: 2px solid var(--gold); box-shadow: 0 0 30px rgba(255,210,58,0.5);
+  display: flex; flex-direction: column; gap: 12px; z-index: 7; pointer-events: auto; }
+.tut-done h3 { font-size: 24px; }
+.tut-done p { font-size: 15px; opacity: .9; line-height: 1.5; }
+.tut-done .row { justify-content: center; }
+.btn.big.tut-btn { background: linear-gradient(90deg, #3aff9a, #22e6ff); color: #10081e; }
+.btn.big.tut-btn small { font-size: 12px; opacity: .75; margin-left: 4px; }
+.btn.big.tut-btn.new { animation: pulse 1.2s infinite; }
+@media (max-width: 760px) { .tut { width: 70vw; padding: 8px 12px 10px; } .tut-title { font-size: 16px; } .tut-text { font-size: 13px; } }
+/* phones held sideways: six menu entries must fit between the logo and the bottom edge */
+@media (max-height: 520px) {
+  #scr-title .t-menu { top: calc(62px + env(safe-area-inset-top)); bottom: calc(8px + env(safe-area-inset-bottom)); transform: none; gap: 5px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+  #scr-title .t-label { display: none; }
+  #scr-title .t-menu .btn.big { padding: 6px 18px; font-size: 15px; }
+  #scr-title .t-menu .btn.big.tut-btn small { display: none; }
+  #scr-title .t-menu .offer-banner { padding: 4px 10px; gap: 4px 8px; font-size: 12px; }
+  #scr-title .t-menu .offer-banner small { display: none; }
+  .tut { width: min(420px, 50vw); padding: 6px 10px 8px; }
+  .tut-title { font-size: 15px; }
+  .tut-text { font-size: 12px; }
+}
 @keyframes pop { 0% { transform: scale(2.2); opacity: 0; } 15% { transform: scale(1); opacity: 1; } 75% { opacity: 1; } 100% { transform: scale(0.9); opacity: 0; } }
 #wrong-way { position: absolute; top: 46%; left: 0; right: 0; text-align: center; font-family: 'Orbitron', sans-serif;
   font-size: 40px; color: #ff4060; text-shadow: 0 0 12px #ff0030; animation: pulse .5s infinite; }
