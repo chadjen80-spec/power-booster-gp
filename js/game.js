@@ -2596,8 +2596,7 @@
       race.racers.push(r);
     });
     race.player = race.racers.find(r => r.isPlayer);
-    // fetch the player's ultimate artwork now, so its cut-in shows at once
-    if (race.player.def.art && !artCache[race.player.def.art]) (artCache[race.player.def.art] = new Image()).src = race.player.def.art;
+    ultArt(race.player.def);   // the player's cut-in picture, fetched now so it shows at once
     race.player.gauge = 50;
     if (opts.boss) setupBoss();
 
@@ -2633,7 +2632,7 @@
     $('start-tip').classList.add('hidden');
     $('tut').classList.add('hidden'); $('tut-done').classList.add('hidden'); tut.i = -1;
     // a cut-in still playing belongs to this race: stop it, or it replays when the HUD shows again
-    $('ult-art').classList.remove('play'); hudCache.artOn = false;
+    stopUltArt(); hudCache.artId = null;
     document.body.classList.remove('boss-mode');
     audio.stopEngine();
     race.lines.dispose();
@@ -2836,7 +2835,7 @@
 
     start.addEventListener('click', async () => {
       start.remove(); audio.init(); document.body.style.cursor = 'none';
-      for (const c of PB.CHARACTERS) if (c.art && !artCache[c.art]) (artCache[c.art] = new Image()).src = c.art;   // every cut-in ready
+      for (const c of PB.CHARACTERS) ultArt(c);   // every cut-in ready
       // 1. title
       goScreen('title');
       showCard(logo('เกมแข่งเจ็ทเซิร์ฟนีออน ที่ AI ออกแบบสนามให้') + '<div style="font-size:clamp(16px,1.6vw,28px);opacity:.8">AI Game Accelerator 2026 • ทีม Mercurialz</div>');
@@ -3092,7 +3091,20 @@
 
   // ---------------- HUD ----------------
   const hudCache = {};
-  const artCache = {};   // ultimate artwork already fetched (see startRace)
+  // Ultimate cut-ins: each character has its own <img> in #ult-arts, made once with that character's picture.
+  // Nothing is ever swapped, so a cut-in can only show its own character.
+  const ultArts = {};
+  function ultArt(def) {
+    if (!def || !def.art) return null;
+    let img = ultArts[def.id];
+    if (!img) {
+      img = ultArts[def.id] = document.createElement('img');
+      img.className = 'ult-art'; img.alt = ''; img.dataset.id = def.id; img.src = def.art;
+      $('ult-arts').appendChild(img);
+    }
+    return img;
+  }
+  function stopUltArt() { for (const id in ultArts) ultArts[id].classList.remove('play'); }
   function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } }
   function fmtTime(t) {
     const m = Math.floor(t / 60), s = t - m * 60;
@@ -3163,15 +3175,14 @@
     }
     for (let i = 1; i <= 4; i++) panel.classList.toggle('lv' + i, p.stage === i);
     // ultimate cut-in: when Lv.4 starts, the racer's artwork (def.art) plays once: in from the right, hold, out to the right
-    const artOn = p.stage === 4 && !!p.def.art;
-    if (artOn !== hudCache.artOn) {
-      hudCache.artOn = artOn;
-      const art = $('ult-art');
-      if (artOn) {
-        if (art.getAttribute('src') !== p.def.art) art.src = p.def.art;
-        // restart the animation, once this racer's picture is in: a picture still loading would show the last one
-        const play = () => { art.classList.remove('play'); void art.offsetWidth; art.classList.add('play'); };
-        art.classList.remove('play');
+    const artId = p.stage === 4 && p.def.art ? p.def.id : null;
+    if (artId !== hudCache.artId) {
+      hudCache.artId = artId;
+      stopUltArt();   // another racer's cut-in never stays up
+      if (artId) {
+        const art = ultArt(p.def);
+        // start once the picture is in, and only if this racer's ultimate is still the one showing
+        const play = () => { if (hudCache.artId !== artId) return; art.classList.remove('play'); void art.offsetWidth; art.classList.add('play'); };
         if (art.complete && art.naturalWidth) play(); else art.addEventListener('load', play, { once: true });
       }
     }
