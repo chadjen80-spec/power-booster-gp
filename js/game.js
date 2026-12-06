@@ -2596,6 +2596,8 @@
       race.racers.push(r);
     });
     race.player = race.racers.find(r => r.isPlayer);
+    // fetch the player's ultimate artwork now, so its cut-in shows at once
+    if (race.player.def.art && !artCache[race.player.def.art]) (artCache[race.player.def.art] = new Image()).src = race.player.def.art;
     race.player.gauge = 50;
     if (opts.boss) setupBoss();
 
@@ -2630,6 +2632,8 @@
     if (!race) return;
     $('start-tip').classList.add('hidden');
     $('tut').classList.add('hidden'); $('tut-done').classList.add('hidden'); tut.i = -1;
+    // a cut-in still playing belongs to this race: stop it, or it replays when the HUD shows again
+    $('ult-art').classList.remove('play'); hudCache.artOn = false;
     document.body.classList.remove('boss-mode');
     audio.stopEngine();
     race.lines.dispose();
@@ -2832,6 +2836,7 @@
 
     start.addEventListener('click', async () => {
       start.remove(); audio.init(); document.body.style.cursor = 'none';
+      for (const c of PB.CHARACTERS) if (c.art && !artCache[c.art]) (artCache[c.art] = new Image()).src = c.art;   // every cut-in ready
       // 1. title
       goScreen('title');
       showCard(logo('เกมแข่งเจ็ทเซิร์ฟนีออน ที่ AI ออกแบบสนามให้') + '<div style="font-size:clamp(16px,1.6vw,28px);opacity:.8">AI Game Accelerator 2026 • ทีม Mercurialz</div>');
@@ -2849,7 +2854,7 @@
         const c = PB.CHARACTERS[i];
         await race1(i, i % BUILTIN_TRACKS, true);
         say(`★ ${esc(c.name)} — ${esc(ultName(c))}`);
-        await sleep(1600); ultNow(); await sleep(2600);
+        await sleep(1600); ultNow(); await sleep(3200);   // the 2.6 s cut-in ends before the next racer
       }
       hide();
       // 4. the AI Track Designer: type a wish, Claude designs the track, race on it
@@ -3087,6 +3092,7 @@
 
   // ---------------- HUD ----------------
   const hudCache = {};
+  const artCache = {};   // ultimate artwork already fetched (see startRace)
   function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } }
   function fmtTime(t) {
     const m = Math.floor(t / 60), s = t - m * 60;
@@ -3163,7 +3169,10 @@
       const art = $('ult-art');
       if (artOn) {
         if (art.getAttribute('src') !== p.def.art) art.src = p.def.art;
-        art.classList.remove('play'); void art.offsetWidth; art.classList.add('play');   // restart the animation
+        // restart the animation, once this racer's picture is in: a picture still loading would show the last one
+        const play = () => { art.classList.remove('play'); void art.offsetWidth; art.classList.add('play'); };
+        art.classList.remove('play');
+        if (art.complete && art.naturalWidth) play(); else art.addEventListener('load', play, { once: true });
       }
     }
     // ultimate meter (only for characters that have a Lv.4)
