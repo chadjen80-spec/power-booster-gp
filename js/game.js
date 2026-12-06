@@ -2853,7 +2853,7 @@
         const c = PB.CHARACTERS[i];
         await race1(i, i % BUILTIN_TRACKS, true);
         say(`★ ${esc(c.name)} — ${esc(ultName(c))}`);
-        await sleep(1600); ultNow(); await sleep(3200);   // the 2.6 s cut-in ends before the next racer
+        await sleep(1600); ultNow(); await sleep(ULT_CUTIN ? 3200 : 2600);   // with the cut-in on, its 2.6 s ends before the next racer
       }
       hide();
       // 4. the AI Track Designer: type a wish, Claude designs the track, race on it
@@ -3093,9 +3093,11 @@
   const hudCache = {};
   // Ultimate cut-ins: each character has its own <img> in #ult-arts, made once with that character's picture.
   // Nothing is ever swapped, so a cut-in can only show its own character.
+  // Off for now: the artwork pulled the eye away from the racer being played. Set true to bring it back.
+  const ULT_CUTIN = false;
   const ultArts = {};
   function ultArt(def) {
-    if (!def || !def.art) return null;
+    if (!ULT_CUTIN || !def || !def.art) return null;
     let img = ultArts[def.id];
     if (!img) {
       img = ultArts[def.id] = document.createElement('img');
@@ -3175,7 +3177,7 @@
     }
     for (let i = 1; i <= 4; i++) panel.classList.toggle('lv' + i, p.stage === i);
     // ultimate cut-in: when Lv.4 starts, the racer's artwork (def.art) plays once: in from the right, hold, out to the right
-    const artId = p.stage === 4 && p.def.art ? p.def.id : null;
+    const artId = ULT_CUTIN && p.stage === 4 && p.def.art ? p.def.id : null;
     if (artId !== hudCache.artId) {
       hudCache.artId = artId;
       stopUltArt();   // another racer's cut-in never stays up
