@@ -5,33 +5,33 @@
 
   // lashes: winged upper lashes (girls); mark: cheek sticker
   PB.CHARACTERS = [
-    { id: 'nova', bangs: 'blunt', ult: 'thruster', name: 'Nova', title: 'ไอดอลไซเบอร์', skin: 0xffeee6, hair: 0x9cd2ff, hairTip: 0xd8b8ff, eyes: 0x8a4dff, lashes: true,
+    { id: 'nova', art: 'icons/art/nova.webp', artFace: [300, 210, 300], bangs: 'blunt', ult: 'thruster', name: 'Nova', title: 'ไอดอลไซเบอร์', skin: 0xffeee6, hair: 0x9cd2ff, hairTip: 0xd8b8ff, eyes: 0x8a4dff, lashes: true,
       style: 'braids', acc: 'catears', shirt: 0xe0207a, pants: 0x2a1730, shoes: 0xe6ecf5, accent: 0x22ffd2,
       board: 0x1b2730, boardAccent: 0x22ffcc, flame: 0x66ffee, stats: { speed: 4, accel: 3, handling: 4 } },
     // Blaze and Sunny swapped models: Blaze wears models/sunny.glb and Sunny models/blaze.glb
-    { id: 'blaze', file: 'sunny', bangs: 'spiky', ult: 'flame', name: 'Blaze', title: 'นักซิ่งเปลวไฟ', skin: 0xffeadc, hair: 0xff6a1a, eyes: 0xff7a1a,
+    { id: 'blaze', file: 'sunny', art: 'icons/art/blaze.webp', artFace: [300, 210, 300], bangs: 'spiky', ult: 'flame', name: 'Blaze', title: 'นักซิ่งเปลวไฟ', skin: 0xffeadc, hair: 0xff6a1a, eyes: 0xff7a1a,
       style: 'spiky', acc: 'none', shirt: 0xffffff, pants: 0x2b3f8c, shoes: 0x222222, accent: 0xe02020,
       board: 0xd23a2a, boardAccent: 0xffd23a, flame: 0xff9a2a, stats: { speed: 5, accel: 3, handling: 2 } },
-    { id: 'frost', bangs: 'parted', ult: 'ice', name: 'Frost', title: 'อัศวินน้ำแข็ง', skin: 0xfff0e6, hair: 0xe8eef5, eyes: 0x3aa0ff,
+    { id: 'frost', art: 'icons/art/frost.webp', artFace: [300, 210, 300], bangs: 'parted', ult: 'ice', name: 'Frost', title: 'อัศวินน้ำแข็ง', skin: 0xfff0e6, hair: 0xe8eef5, eyes: 0x3aa0ff,
       style: 'short', acc: 'none', shirt: 0xfff2a8, pants: 0xf5f5f5, shoes: 0x3aa0ff, accent: 0xffd23a,
       board: 0xbfe8ff, boardAccent: 0x3aa0ff, flame: 0x9ad8ff, stats: { speed: 3, accel: 4, handling: 4 } },
-    { id: 'leaf', bangs: 'side', ult: 'glide', name: 'Leaf', title: 'ภูตแห่งป่า', skin: 0xffeee2, hair: 0x8fd14f, eyes: 0x3fbf5a, lashes: true,
+    { id: 'leaf', art: 'icons/art/leaf.webp', artFace: [300, 210, 300], bangs: 'side', ult: 'glide', name: 'Leaf', title: 'ภูตแห่งป่า', skin: 0xffeee2, hair: 0x8fd14f, eyes: 0x3fbf5a, lashes: true,
       style: 'long', acc: 'none', skirt: true, shirt: 0xf2e3b0, pants: 0x5c7a3a, shoes: 0x8a6a3a, accent: 0xd6ff5a,
       board: 0x2f8f4f, boardAccent: 0xd6ff5a, flame: 0xb8ff6a, stats: { speed: 3, accel: 5, handling: 3 } },
-    { id: 'ruby', bangs: 'soft', ult: 'lightning', name: 'Ruby', title: 'จอมเวทแดง', skin: 0xffeadc, hair: 0xd92a2a, eyes: 0x2aa04a, lashes: true,
+    { id: 'ruby', art: 'icons/art/ruby.webp', artFace: [300, 210, 300], bangs: 'soft', ult: 'lightning', name: 'Ruby', title: 'จอมเวทแดง', skin: 0xffeadc, hair: 0xd92a2a, eyes: 0x2aa04a, lashes: true,
       style: 'ponytail', acc: 'none', skirt: true, shirt: 0xa01818, pants: 0x5a1010, shoes: 0x3a1a10, accent: 0xffc04a,
       board: 0x8a1a2a, boardAccent: 0xffc04a, flame: 0xff5a3a, stats: { speed: 4, accel: 4, handling: 3 } },
     // Neon (was "Dusk"): the id stays 'dusk' so saved progress and online play keep working; his model is models/dusk.glb
-    { id: 'dusk', scale: 1.25, art: 'icons/art/dusk.webp', artFace: [630, 440, 560], bangs: 'swept', ult: 'veil', name: 'Neon', title: 'เงานีออน', skin: 0xfedbc3, hair: 0x1a1a24, eyes: 0xb060ff,
+    { id: 'dusk', scale: 1.25, art: 'icons/art/dusk.webp', artFace: [300, 210, 300], bangs: 'swept', ult: 'veil', name: 'Neon', title: 'เงานีออน', skin: 0xfedbc3, hair: 0x1a1a24, eyes: 0xb060ff,
       style: 'spiky', acc: 'horns', wings: true, shirt: 0x14141f, pants: 0x0c0c14, shoes: 0x1a1a26, accent: 0xff2bd6,
       // black cyber-surfer look: magenta and cyan neon on black, pink-violet jets
       board: 0x0c0c14, boardAccent: 0xff2bd6, boardAccent2: 0x22e6ff, flame: 0xc04dff, neonGlow: 1.6, stats: { speed: 5, accel: 2, handling: 3 } },
     // Mira (was "Sky"): the id stays 'sky' so saved progress and online play keep working; her model is models/mira.glb
-    { id: 'sky', file: 'mira', art: 'icons/art/mira.webp', artFace: [650, 460, 580], bangs: 'wispy', ult: 'storm', name: 'Mira', title: 'ดีเจสายลม', skin: 0xfff4f0, hair: 0x6fe0f2, eyes: 0x2a7aff, lashes: true, mark: 'heart',
+    { id: 'sky', file: 'mira', art: 'icons/art/mira.webp', artFace: [300, 210, 300], bangs: 'wispy', ult: 'storm', name: 'Mira', title: 'ดีเจสายลม', skin: 0xfff4f0, hair: 0x6fe0f2, eyes: 0x2a7aff, lashes: true, mark: 'heart',
       style: 'lowtails', acc: 'headphones', skirt: true, shirt: 0xf26a8a, pants: 0xf26a8a, shoes: 0x2a4aaa, accent: 0xffffff,
       // black board with a cyan centre stripe, pink side stripes and rim, blue-pink jets (as in her artwork)
       board: 0x0c0c14, boardAccent: 0x22e6ff, boardAccent2: 0xff4fc8, flame: 0x8a9cff, stats: { speed: 3, accel: 3, handling: 5 } },
-    { id: 'sunny', file: 'blaze', bangs: 'sweptL', ult: 'radiant', name: 'Sunny', title: 'เด็กหนุ่มสดใส', skin: 0xffeadc, hair: 0xffd66a, eyes: 0xf0b030,
+    { id: 'sunny', file: 'blaze', art: 'icons/art/sunny.webp', artFace: [300, 210, 300], bangs: 'sweptL', ult: 'radiant', name: 'Sunny', title: 'เด็กหนุ่มสดใส', skin: 0xffeadc, hair: 0xffd66a, eyes: 0xf0b030,
       style: 'short', acc: 'ahoge', shirt: 0xf0f0f0, pants: 0x6a4a2a, shoes: 0x3a2a1a, accent: 0x3a8aff,
       board: 0xffa83a, boardAccent: 0xffffff, flame: 0xffe06a, stats: { speed: 4, accel: 4, handling: 3 } },
   ];
