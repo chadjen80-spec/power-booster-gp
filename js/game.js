@@ -1329,6 +1329,8 @@
           }
           if (hit('KeyE', 'KeyJ')) this.useItem();
         }
+      } else if (this.isPlayer && race.autopilot) {
+        if (canControl) this.think(dt, track);   // showcase mode: the player's racer drives itself
       } else if (this.isPlayer && !this.finished) {
         inp.brake = down('KeyS', 'ArrowDown') ? 1 : 0;
         // touch: hold GO to run; holding DRIFT runs too, so one thumb can drift without also holding GO
@@ -2797,6 +2799,88 @@
   $('tut-race').addEventListener('click', () => { state.mode = 'solo'; goScreen('track'); });
   $('tut-menu').addEventListener('click', () => goScreen('title'));
 
+  // ---------------- showcase: a scripted gameplay reel for recording a trailer (open the game with ?showcase) ----------------
+  // The player's racer drives itself (race.autopilot), captions explain each part, and the AI Track Designer makes a
+  // real track from a typed prompt. Record the window with OBS; nothing here is reachable without the URL flag.
+  if (/[?&]showcase\b/.test(location.search)) {
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const css = 'position:fixed;z-index:50;pointer-events:none;font-family:Kanit,Tahoma,sans-serif;color:#F4F1FF;';
+    const cap = document.createElement('div');   // caption, bottom left
+    cap.style.cssText = css + 'left:4vw;bottom:9vh;max-width:70vw;padding:14px 26px;border-radius:16px;background:rgba(14,10,42,0.78);' +
+      'border-left:6px solid #FF3AD0;font-size:clamp(22px,2.6vw,46px);font-weight:600;opacity:0;transition:opacity .35s, transform .35s;transform:translateY(12px);';
+    const card = document.createElement('div');  // full-screen title / end card
+    card.style.cssText = css + 'inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vh;text-align:center;' +
+      'background:radial-gradient(circle at 50% 45%, rgba(58,15,90,0.82), rgba(10,4,32,0.95));opacity:0;transition:opacity .6s;';
+    const start = document.createElement('button');
+    start.textContent = '▶ เริ่มโชว์ (เริ่มอัดหน้าจอก่อนกด)';
+    start.style.cssText = 'position:fixed;z-index:60;left:50%;top:50%;transform:translate(-50%,-50%);font:600 28px Kanit,sans-serif;padding:18px 36px;border-radius:999px;border:0;background:#FFD23A;color:#10081e;cursor:pointer;';
+    document.body.append(cap, card, start);
+    const say = async (text, ms) => { cap.innerHTML = text; cap.style.opacity = 1; cap.style.transform = 'none'; if (ms) { await sleep(ms); hide(); } };
+    const hide = () => { cap.style.opacity = 0; cap.style.transform = 'translateY(12px)'; };
+    const showCard = html => { card.innerHTML = html; card.style.opacity = 1; };
+    const logo = sub => `<div style="font-family:Orbitron,sans-serif;font-weight:900;font-style:italic;font-size:clamp(48px,8vw,140px);line-height:1;letter-spacing:2px">POWER <span style="color:#FF3AD0">BOOSTER</span> GP</div>` +
+      `<div style="font-size:clamp(20px,2.4vw,40px);font-weight:600">${sub}</div>`;
+    const ultName = c => (c.ult && ULTS[c.ult] ? ULTS[c.ult].name : '');
+    // a solo race with racer i on track t: the player's racer drives itself; quick skips the countdown
+    const race1 = async (i, t, quick) => {
+      state.charIdx = i; state.trackIdx = t; state.diff = 2; state.items = true; state.mode = 'solo';
+      startRace();
+      race.autopilot = true;
+      if (quick) race.cd = 1.02;
+    };
+    const ultNow = () => { const p = race.player; p.stage = 0; p.ult = 100; p.gauge = 100; p.startUltimate(); };
+
+    start.addEventListener('click', async () => {
+      start.remove(); audio.init(); document.body.style.cursor = 'none';
+      // 1. title
+      goScreen('title');
+      showCard(logo('เกมแข่งเจ็ทเซิร์ฟนีออน ที่ AI ออกแบบสนามให้') + '<div style="font-size:clamp(16px,1.6vw,28px);opacity:.8">AI Game Accelerator 2026 • ทีม Mercurialz</div>');
+      await sleep(4500); card.style.opacity = 0; await sleep(600);
+      // 2. a full race start on Neon Highway: countdown, the field, drifting and boosting, an ultimate
+      await race1(0, 1, false);
+      await sleep(2500); say('แข่งเจ็ทเซิร์ฟ 8 คน 3 รอบ • เล่นบนเว็บและมือถือ');
+      await sleep(5000); say('ดริฟต์รับเทอร์โบ • BOOSTER 3 จังหวะ • ไอเท็มโจมตีคู่แข่ง');
+      await sleep(6000); say(`★ ท่าไม้ตาย Lv.4 • ${esc(PB.CHARACTERS[0].name)} — ${esc(ultName(PB.CHARACTERS[0]))}`); ultNow();
+      await sleep(5000); hide();
+      // 3. every racer's ultimate, each on another track
+      say('★ 8 ตัวละคร 8 ท่าไม้ตาย');
+      await sleep(1500);
+      for (let i = 1; i < PB.CHARACTERS.length; i++) {
+        const c = PB.CHARACTERS[i];
+        await race1(i, i % BUILTIN_TRACKS, true);
+        say(`★ ${esc(c.name)} — ${esc(ultName(c))}`);
+        await sleep(1600); ultNow(); await sleep(2600);
+      }
+      hide();
+      // 4. the AI Track Designer: type a wish, Claude designs the track, race on it
+      goScreen('track');
+      say('✨ AI Track Designer: พิมพ์บอกสนามที่อยากได้');
+      await sleep(1500); openAiDesigner(); await sleep(800);
+      const wish = 'ด่านภูเขาไฟ โค้งหักศอกเยอะ มีกระโดดข้ามลาวา 3 จุด', box = $('ai-prompt');
+      box.value = '';
+      for (const ch of wish) { box.value += ch; await sleep(55); }
+      await sleep(700);
+      $('ai-go').click();
+      say('Claude ออกแบบเส้นทาง ความสูง จุดกระโดด และธีม • เซิร์ฟเวอร์ตรวจทุกแบบก่อนใช้');
+      const t0 = Date.now();
+      while (!$('ai-track').classList.contains('hidden') && Date.now() - t0 < 120000) await sleep(250);
+      const made = $('ai-track').classList.contains('hidden') && PB.TRACKS[state.trackIdx] && PB.TRACKS[state.trackIdx].ai;
+      say(made ? `ได้สนามใหม่ “${esc(PB.TRACKS[state.trackIdx].name)}” ใน ${Math.round((Date.now() - t0) / 1000)} วินาที` : 'ใช้สนามที่ AI ออกแบบไว้ก่อนหน้า');
+      if (!made) { $('ai-track').classList.add('hidden'); if (aiTracks.length) state.trackIdx = BUILTIN_TRACKS; }
+      await sleep(3000);
+      if (PB.TRACKS[state.trackIdx] && PB.TRACKS[state.trackIdx].ai) {
+        await race1(1, state.trackIdx, false);
+        await sleep(2000); say('สนามจาก AI ลงแข่งได้ทันที • สร้างได้ไม่จำกัด');
+        await sleep(9000); ultNow(); await sleep(4000); hide();
+      }
+      // 5. end card
+      showCard(logo('พิมพ์สนามที่อยากแข่ง แล้วให้ AI สร้างให้') +
+        '<div style="font-size:clamp(20px,2.2vw,38px);color:#22E6FF;font-weight:600">power-booster-gp.onrender.com</div>' +
+        '<div style="font-size:clamp(16px,1.6vw,28px);opacity:.8">ทีม Mercurialz • AI Game Accelerator 2026</div>');
+      await sleep(6000);
+      document.body.style.cursor = '';
+    });
+  }
   // ---------------- Boss Stage: escape the giant electric arowana ----------------
   // You auto-run along the road and only dodge left/right; the camera looks back at the chase.
   // Bubbles slow you down (and let it gain on you); touching an electric baby fish, or getting caught, is Game Over.
