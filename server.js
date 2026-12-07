@@ -20,6 +20,7 @@ const economy = require('./economy');
 const { RaceGuard } = require('./raceguard');
 const RULES = require('./js/rules');
 const trackai = require('./trackai');
+const metrics = require('./metrics');
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
@@ -37,6 +38,7 @@ const server = http.createServer((req, res) => {
   if (url.startsWith('/api/ranked/')) { ranked.handle(req, res, url); return; }
   if (/^\/api\/(save|shop|pass|race)(\/|$)/.test(url)) { economy.handle(req, res, url); return; }   // coins, skins, Pass
   if (url.startsWith('/api/track/')) { trackai.handle(req, res, url); return; }   // AI Track Designer (trackai.js)
+  if (url === '/metrics' || url === '/api/event' || url === '/api/metrics') { metrics.handle(req, res, url); return; }   // playtest numbers (docs/METRICS.md)
   if (url.startsWith('/api/')) { payments.handle(req, res, url); return; }
   const rel = path.normalize(url === '/' ? 'index.html' : url.replace(/^\/+/, ''));
   const file = path.join(ROOT, rel);

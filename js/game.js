@@ -195,6 +195,7 @@
     if (name === 'title') { endRace(); show('scr-title'); setMenuModel(PB.shop.dress(PB.CHARACTERS[state.charIdx], PB.shop.skin)); updatePassBadge(); }
     if (name === 'char') { endRace(); show('scr-char'); selectChar(state.charIdx); }
     if (name === 'track') { endRace(); show('scr-track'); }
+    if (name === 'shop' || name === 'pass' || name === 'offer') metric('screen', { s: name });
     if (name === 'shop') { endRace(); show('scr-shop'); openShop(); }
     if (name === 'pass') { endRace(); show('scr-pass'); openPass(); }
     if (name === 'offer') { endRace(); show('scr-offer'); $('offer-msg').textContent = ''; renderOffer(); }
@@ -249,6 +250,7 @@
   $('btn-menu').addEventListener('click', () => { leaveOnline(); goScreen('title'); });
 
   // ---------------- online lobby ----------------
+  const metric = (type, data) => { if (PB.ev) PB.ev(type, data); };   // playtest metrics (js/ev.js, docs/METRICS.md)
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } } };
   $('on-name').value = store.get('pb-name') || '';
@@ -456,6 +458,7 @@
     rk.queued = false; rk.result = null;
     startRace(m.grid);
     race.ranked = !!m.ranked;
+    metric('race_start', { mode: race.ranked ? 'ranked' : 'online', char: race.player.def.id });
   });
   net.on('lobby', () => { if (state.mode === 'online') goScreen('lobby'); });
   net.on('state', m => {
@@ -888,6 +891,7 @@
     $('ai-go').disabled = !aiAvailable;
     $('ai-track').classList.remove('hidden');
     if (aiAvailable) $('ai-prompt').focus();
+    metric('ai_open', { on: aiAvailable });
   }
   $('ai-close').addEventListener('click', () => { if (!$('ai-go').dataset.busy) $('ai-track').classList.add('hidden'); });
   document.querySelectorAll('[data-idea]').forEach(b => b.addEventListener('click', () => { audio.sfx('select'); $('ai-prompt').value = b.dataset.idea; }));
@@ -898,11 +902,13 @@
     const go = $('ai-go'), msg = $('ai-msg');
     go.disabled = true; go.dataset.busy = '1';
     msg.textContent = 'AI กำลังออกแบบด่าน (ประมาณ 20-60 วินาที)'; msg.classList.add('busy');
+    const asked = performance.now();
     try {
       const r = await fetch('/api/track/design', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) });
       const body = await r.json().catch(() => ({}));
       if (!r.ok || !body.track) throw new Error(body.error || 'HTTP ' + r.status);
       const t = body.track;
+      metric('ai_made', { secs: Math.round((performance.now() - asked) / 1000), theme: t.theme, tries: t.attempts });
       aiTracks.unshift(t); aiTracks.length = Math.min(aiTracks.length, AI_MAX);
       saveAiTracks(); syncAiTracks();
       state.trackIdx = BUILTIN_TRACKS;   // the new track, first of the AI ones
@@ -912,6 +918,7 @@
       $('ai-prompt').value = '';
     } catch (e) {
       msg.textContent = /^[฀-๿]/.test(e.message) ? e.message : 'สร้างด่านไม่สำเร็จ ลองใหม่อีกครั้ง';
+      metric('ai_fail', { why: String(e.message).slice(0, 80) });
     } finally {
       msg.classList.remove('busy'); go.disabled = false; delete go.dataset.busy;
     }
@@ -2625,6 +2632,7 @@
     snapCamera();
     if (opts.boss) bigMsg('หนีให้ถึง GOAL!', true); else bigMsg('', false);
     if (opts.tutorial) tutorialStart();
+    if (!race.online) metric('race_start', { mode: opts.boss ? 'boss' : opts.tutorial ? 'tutorial' : 'solo', track: tdef.id, ai: !!tdef.ai, char: race.player.def.id });
   }
 
   function endRace() {
@@ -2658,6 +2666,7 @@
     audio.sfx('finish');
     const p = race.player;
     p.place = race.racers.filter(r => r.finished).length;
+    metric('race_finish', { mode: race.ranked ? 'ranked' : race.online ? 'online' : 'solo', place: p.place, secs: Math.round(race.time) });
     // online: this race's stats for the daily missions; sent before the finish report, which the server pays out on
     if (race.online) PB.net.send({ t: 'stats', stats: race.stats });
     bigMsg(p.place === 1 ? 'WINNER! 🏆' : 'FINISH!', true);
@@ -2754,6 +2763,7 @@
   ];
   const tut = { i: -1, prog: 0, base: 0, okT: 0 };
   function tutorialStart() {
+    metric('tut_start');
     tut.i = -1;
     $('tut-done').classList.add('hidden');
     $('tut').classList.remove('hidden');
@@ -2793,6 +2803,7 @@
     $('tut-done').classList.remove('hidden');
     store.set(TUT_KEY, '1');
     markTutorialButton();
+    metric('tut_done');
   }
   // new players see the tutorial button pulse until they have finished it once
   function markTutorialButton() { $('btn-tutorial').classList.toggle('new', store.get(TUT_KEY) !== '1'); }

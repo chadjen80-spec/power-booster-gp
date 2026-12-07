@@ -56,6 +56,7 @@
     await PB.econ.refresh();
   };
   pay.buy = async product => {
+    if (PB.ev) PB.ev('buy_click', { p: product });   // playtest metrics: interest in paying (docs/METRICS.md)
     const { url } = await acc.api('/api/checkout', { method: 'POST', body: JSON.stringify({ product }) });
     location.href = url;
   };

@@ -129,3 +129,16 @@ create table if not exists public.race_flags (
   created_at timestamptz not null default now()
 );
 alter table public.race_flags enable row level security;
+
+-- playtest metrics (metrics.js, docs/METRICS.md): small anonymous game events, one row each. No names or emails:
+-- device is a random id the browser made. src 'local' = played on the developer's computer.
+create table if not exists public.events (
+  id bigint generated always as identity primary key,
+  ts timestamptz not null default now(),
+  device text not null,
+  type text not null,
+  data jsonb,
+  src text not null default 'web'
+);
+create index if not exists events_ts on public.events (ts);
+alter table public.events enable row level security;
