@@ -52,7 +52,6 @@
 | เขียนโค้ดเกมและเซิร์ฟเวอร์ | Claude Code (Anthropic) | ผู้พัฒนาสั่งงาน ตรวจ และทดสอบเอง |
 | โมเดลตัวละคร 3D บางตัว | Tripo (AI สร้างโมเดล 3D) | แก้ต่อและทำ rig ใน Blender |
 | ภาพ artwork ตัวละคร | ChatGPT + Adobe Photoshop | สร้างภาพด้วย ChatGPT ปรับแต่งใน Photoshop |
-| โปสเตอร์และแคปชันประชาสัมพันธ์ | MCR AI Workforce | ต้องมีคนอนุมัติก่อนเผยแพร่ |
 | ออกแบบด่านในเกม | Claude API (`claude-opus-5-5`) | ข้อ 1 |
 
 **Libraries และบริการ:** Three.js r147 (กราฟิก 3D), Node.js + ws (เซิร์ฟเวอร์และห้องออนไลน์),
