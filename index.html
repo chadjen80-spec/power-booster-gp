@@ -2,6 +2,27 @@
 <html lang="th">
 <head>
 <meta charset="UTF-8">
+<script>
+// ?frame=16:9 (for recording with OBS): stop loading this page and show the game in a centred 16:9 frame with black
+// bars, whatever shape the window is. Inside the frame the game sees a 16:9 window, so nothing else changes.
+// Frame plays are not counted in the playtest numbers (notrack).
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.get('frame') !== '16:9' || window.top !== window) return;
+  window.stop();
+  q.delete('frame'); q.set('notrack', '');
+  var src = location.pathname + '?' + q.toString().replace(/=(?=&|$)/g, '');
+  document.documentElement.innerHTML = '<head><meta charset="UTF-8"><title>Power Booster GP (16:9)</title><style>' +
+    'html,body{margin:0;height:100%;background:#000;overflow:hidden}' +
+    'iframe{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:0;display:block;' +
+    'width:min(100vw,calc(100vh*16/9));height:min(100vh,calc(100vw*9/16))}</style></head><body></body>';
+  var f = document.createElement('iframe');
+  f.src = src; f.allow = 'autoplay; fullscreen; gamepad';
+  f.onload = function () { f.focus(); };
+  document.body.appendChild(f);
+  document.addEventListener('pointerdown', function () { f.focus(); });
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
