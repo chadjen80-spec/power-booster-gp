@@ -450,6 +450,10 @@ body.touch .hud-tl { left: calc(14px + env(safe-area-inset-left)); }
 
 /* ---------- coins + shop ---------- */
 .btn.gold { background: linear-gradient(90deg, var(--gold), #ffe9a0); box-shadow: 0 0 16px rgba(255, 210, 58, 0.6); }
+/* title-screen Shop / Pass: richer gold, bold text, light rim and a bottom edge so they read as the main buttons up top */
+.t-wallet .btn.gold { background: linear-gradient(180deg, #ffe46a, #ffb320); color: #1c1000; font-weight: 800;
+  border: 2px solid #fff4c4; box-shadow: 0 0 20px rgba(255, 190, 40, 0.8), 0 3px 0 #a86200; }
+.t-wallet .btn.gold:hover { box-shadow: 0 0 30px rgba(255, 200, 60, 1), 0 3px 0 #a86200; }
 .coin-badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 16px; border-radius: 999px;
   background: var(--panel); border: 1px solid rgba(255, 210, 58, 0.6); font-family: 'Orbitron', sans-serif; color: var(--gold); font-size: 18px; }
 .coin-ico { font-size: 20px; }
