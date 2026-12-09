@@ -15,6 +15,7 @@ const MAX_BATCH = 20, MAX_DATA = 300;
 const SESSION_GAP = 30 * 60e3;   // no event for 30 minutes ends a session
 const DAY = 86400e3, TZ = 7 * 3600e3;   // days are counted in Thai time
 const dayOf = ts => new Date(ts + TZ).toISOString().slice(0, 10);
+const CCU_WINDOW = 5 * 60e3;   // a player counts as online for 5 minutes after any event (the game pings every 2 minutes)
 
 // ---------- storage ----------
 let dbBroken = false;   // the events table is missing (schema not run yet): keep events in memory instead
@@ -56,7 +57,59 @@ const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
 const avg = a => (a.length ? Math.round((a.reduce((s, x) => s + x, 0) / a.length) * 10) / 10 : null);
 const median = a => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return Math.round((s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) * 10) / 10; };
 
-function compute(events, now) {
+// purchases (real money) since fromIso, for ARPU / ARPPU / LTV; null when accounts or payments are not set up
+async function loadPurchases(fromIso) {
+  if (!supabase.enabled || !env.STRIPE_SECRET_KEY) return null;
+  try {
+    const rows = await supabase.rows(`purchases?select=user_id,amount,currency,created_at&created_at=gte.${encodeURIComponent(fromIso)}&order=created_at.asc`);
+    return { test: /^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY), rows: rows.map(r => ({ user: r.user_id, baht: r.amount / 100, t: Date.parse(r.created_at) })) };
+  } catch (e) { console.warn('[metrics] purchases', e.message); return null; }
+}
+
+// CCU, DAU, MAU and the money numbers. `all` reaches back at least 30 days for MAU; `events` is the chosen range.
+function kpis(events, all, pay, now, fromMs) {
+  const baht = n => Math.round(n * 100) / 100;
+  // CCU: players with an event in the last 5 minutes, and the most at once in any 5-minute window of the range
+  const online = new Set(all.filter(e => now - e.t < CCU_WINDOW).map(e => e.device));
+  let peak = 0, peakAt = null;
+  const inWin = new Map();   // device -> events inside the window ending at the current event
+  for (let i = 0, j = 0; i < events.length; i++) {
+    const e = events[i];
+    inWin.set(e.device, (inWin.get(e.device) || 0) + 1);
+    for (; events[j].t <= e.t - CCU_WINDOW; j++) { const d = events[j].device, n = inWin.get(d) - 1; if (n) inWin.set(d, n); else inWin.delete(d); }
+    if (inWin.size > peak) { peak = inWin.size; peakAt = new Date(e.t).toISOString(); }
+  }
+  // DAU per day of the range, MAU over the 30 days up to now
+  const perDay = new Map();
+  for (const e of events) { const d = dayOf(e.t); if (!perDay.has(d)) perDay.set(d, new Set()); perDay.get(d).add(e.device); }
+  const dau = [...perDay.values()].map(s => s.size);
+  const today = perDay.get(dayOf(now));
+  const mauSet = new Set(all.filter(e => now - e.t < 30 * DAY).map(e => e.device));
+  const dauAvg = avg(dau);
+  const players = new Set(events.map(e => e.device)).size;
+  const out = {
+    ccu: { now: online.size, peak, peakAt },
+    dau: { today: today ? today.size : 0, avg: dauAvg, peak: dau.length ? Math.max(...dau) : 0 },
+    mau: mauSet.size, stickinessPct: pct(dauAvg || 0, mauSet.size),
+    money: null,
+  };
+  if (pay) {
+    const inRange = pay.rows.filter(r => r.t >= fromMs), month = pay.rows.filter(r => now - r.t < 30 * DAY);
+    const sum = list => baht(list.reduce((s, r) => s + r.baht, 0));
+    const payers = new Set(inRange.map(r => r.user)).size;
+    const revenue = sum(inRange), revenue30 = sum(month);
+    out.money = {
+      test: pay.test, purchases: inRange.length, revenue, payers, payingPct: pct(payers, players),
+      arpu: players ? baht(revenue / players) : null,                  // per player in the chosen range
+      arpuMonth: mauSet.size ? baht(revenue30 / mauSet.size) : null,   // last 30 days revenue / MAU
+      arppu: payers ? baht(revenue / payers) : null,
+      ltv: players ? baht(revenue / players) : null,                   // revenue so far per player who played in the range
+    };
+  }
+  return out;
+}
+
+function compute(events, now, all, pay, fromMs) {
   const byDevice = new Map();
   for (const e of events) { if (!byDevice.has(e.device)) byDevice.set(e.device, []); byDevice.get(e.device).push(e); }
   const devices = [...byDevice.keys()];
@@ -135,6 +188,7 @@ function compute(events, now) {
       offerPlayers: playersWith('screen', k => k.s === 'offer'), buyClickPlayers: playersWith('buy_click'),
       buyClickPct: pct(playersWith('buy_click'), devices.length), buyClicks: count('buy_click'),
     },
+    kpi: kpis(events, all || events, pay || null, now, fromMs === undefined ? (events.length ? events[0].t : now) : fromMs),
     daily: [...days.values()].map(r => ({ day: r.day, players: r.players.size, newPlayers: r.newPlayers, races: r.races, aiTracks: r.aiTracks })),
   };
 }
@@ -198,11 +252,13 @@ exports.handle = async (req, res, url) => {
     if (!keyOk(req.headers['x-metrics-key'])) { send(res, 401, { error: 'รหัสไม่ถูกต้อง' }); return; }
     const q = new URL(req.url, 'http://x').searchParams;
     const fromDay = /^\d{4}-\d{2}-\d{2}$/.test(q.get('from') || '') ? q.get('from') : dayOf(Date.now() - 30 * DAY);
-    const fromIso = new Date(Date.parse(fromDay + 'T00:00:00Z') - TZ).toISOString();
+    const fromMs = Date.parse(fromDay + 'T00:00:00Z') - TZ, now = Date.now();
+    const loadIso = new Date(Math.min(fromMs, now - 30 * DAY)).toISOString();   // MAU needs the last 30 days
     try {
-      let events = await load(fromIso);
-      if (q.get('local') !== '1') events = events.filter(e => e.src !== 'local');
-      send(res, 200, { from: fromDay, generated: new Date().toISOString(), storage: supabase.enabled ? (dbBroken ? 'memory (ยังไม่มีตาราง events)' : 'supabase') : 'file', events: events.length, m: compute(events, Date.now()) });
+      const [loaded, pay] = await Promise.all([load(loadIso), loadPurchases(loadIso)]);
+      const all = q.get('local') === '1' ? loaded : loaded.filter(e => e.src !== 'local');
+      const events = all.filter(e => e.t >= fromMs);
+      send(res, 200, { from: fromDay, generated: new Date().toISOString(), storage: supabase.enabled ? (dbBroken ? 'memory (ยังไม่มีตาราง events)' : 'supabase') : 'file', events: events.length, m: compute(events, now, all, pay, fromMs) });
     } catch (e) {
       console.warn('[metrics]', e.message);
       send(res, 500, { error: 'อ่านข้อมูลไม่สำเร็จ: ' + e.message.slice(0, 160) });

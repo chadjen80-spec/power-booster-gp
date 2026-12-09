@@ -49,6 +49,8 @@
   <div id="msg"></div>
 
   <div id="out">
+    <h2>ตัวชี้วัดหลัก (KPI)</h2><div class="grid" id="g-kpi"></div>
+    <h2>รายได้ <span id="pay-note" style="color:var(--gold);font-size:13px"></span></h2><div class="grid" id="g-money"></div>
     <h2>ผู้เล่น</h2><div class="grid" id="g-players"></div>
     <h2>บทสอนมือใหม่</h2><div class="grid" id="g-tut"></div>
     <h2>การแข่ง</h2><div class="grid" id="g-races"></div>
@@ -90,6 +92,23 @@
   function render(b) {
     const m = b.m;
     $('out').style.display = 'block';
+    const k = m.kpi, baht = v => (v === null || v === undefined ? '–' : '฿' + v.toLocaleString('th-TH', { maximumFractionDigits: 2 }));
+    $('g-kpi').innerHTML = [
+      tile('CCU ตอนนี้', fmt(k.ccu.now), 'ผู้เล่นที่ออนไลน์ใน 5 นาทีล่าสุด'),
+      tile('CCU สูงสุด', fmt(k.ccu.peak), k.ccu.peakAt ? 'เมื่อ ' + new Date(k.ccu.peakAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : ''),
+      tile('DAU วันนี้', fmt(k.dau.today), `เฉลี่ย ${fmt(k.dau.avg)} • สูงสุด ${fmt(k.dau.peak)} คน/วัน`),
+      tile('MAU', fmt(k.mau), 'ผู้เล่นไม่ซ้ำใน 30 วันล่าสุด'),
+      tile('DAU / MAU', pc(k.stickinessPct), 'ความเหนียวแน่น: เล่นบ่อยแค่ไหน'),
+    ].join('');
+    const mo = k.money;
+    $('pay-note').textContent = !mo ? '(ยังไม่ได้เชื่อมระบบจ่ายเงินบนเซิร์ฟเวอร์นี้)' : mo.test ? '(โหมดทดสอบ Stripe: ยังไม่ใช่เงินจริง)' : '';
+    $('g-money').innerHTML = !mo ? tile('รายได้', '–', 'ต้องตั้ง Supabase และ Stripe ก่อน') : [
+      tile('รายได้ในช่วงที่เลือก', baht(mo.revenue), `${fmt(mo.purchases)} รายการ ยังไม่หักค่าธรรมเนียมและเงินคืน`),
+      tile('ผู้จ่ายเงิน', fmt(mo.payers), `${pc(mo.payingPct)} ของผู้เล่น`),
+      tile('ARPU', baht(mo.arpu), `รายได้ ÷ ผู้เล่นในช่วงที่เลือก • 30 วันล่าสุด ${baht(mo.arpuMonth)}`),
+      tile('ARPPU', baht(mo.arppu), 'รายได้ ÷ ผู้จ่ายเงิน'),
+      tile('LTV ถึงตอนนี้', baht(mo.ltv), 'รายได้สะสมต่อผู้เล่น 1 คน'),
+    ].join('');
     $('g-players').innerHTML = [
       tile('ผู้เล่น (ไม่ซ้ำกัน)', fmt(m.players), m.players ? `เล่นบนมือถือ/แท็บเล็ต ${fmt(m.touchPlayers)} คน` : ''),
       tile('ครั้งที่เข้าเล่น (session)', fmt(m.sessions), `เฉลี่ย ${fmt(m.sessionsPerPlayer)} ครั้งต่อคน`),
@@ -129,6 +148,8 @@
       `• แข่งรวม ${fmt(m.races.started)} เรซ เฉลี่ย ${fmt(m.races.perPlayer)} เรซต่อคน แข่งจนเข้าเส้นชัย ${pc(m.races.finishPct)}`,
       `• บทสอนมือใหม่: เล่นจบ ${pc(m.tutorial.pctOfStarted)} ของคนที่เริ่ม (${fmt(m.tutorial.done)}/${fmt(m.tutorial.started)} คน)`,
       `• AI ออกแบบด่าน: ผู้เล่น ${pc(m.ai.madePct)} ให้ AI สร้างด่าน รวม ${fmt(m.ai.made)} ด่าน สำเร็จ ${pc(m.ai.successPct)} ใช้เวลาเฉลี่ย ${fmt(m.ai.avgSecs)} วินาที`,
+      `• CCU สูงสุด ${fmt(k.ccu.peak)} คน • DAU เฉลี่ย ${fmt(k.dau.avg)} คน • MAU ${fmt(k.mau)} คน (DAU/MAU ${pc(k.stickinessPct)})`,
+      ...(mo ? [`• รายได้ ${baht(mo.revenue)} จากผู้จ่าย ${fmt(mo.payers)} คน • ARPU ${baht(mo.arpu)} • ARPPU ${baht(mo.arppu)} • LTV ถึงตอนนี้ ${baht(mo.ltv)}${mo.test ? ' (โหมดทดสอบ)' : ''}`] : []),
       `• กลับมาเล่นวันถัดไป (D1) ${pc(m.retention.d1.pct)} จาก ${fmt(m.retention.d1.cohort)} คน`,
       `• สนใจซื้อ: ${pc(m.shop.buyClickPct)} ของผู้เล่นกดปุ่มซื้อ (ระบบจ่ายเงินยังเป็นโหมดทดสอบ)`,
     ].join('\n');
