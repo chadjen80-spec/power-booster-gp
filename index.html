@@ -2,6 +2,27 @@
 <html lang="th">
 <head>
 <meta charset="UTF-8">
+<script>
+// ?frame=16:9 (for recording with OBS): stop loading this page and show the game in a centred 16:9 frame with black
+// bars, whatever shape the window is. Inside the frame the game sees a 16:9 window, so nothing else changes.
+// Frame plays are not counted in the playtest numbers (notrack).
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.get('frame') !== '16:9' || window.top !== window) return;
+  window.stop();
+  q.delete('frame'); q.set('notrack', '');
+  var src = location.pathname + '?' + q.toString().replace(/=(?=&|$)/g, '');
+  document.documentElement.innerHTML = '<head><meta charset="UTF-8"><title>Power Booster GP (16:9)</title><style>' +
+    'html,body{margin:0;height:100%;background:#000;overflow:hidden}' +
+    'iframe{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:0;display:block;' +
+    'width:min(100vw,calc(100vh*16/9));height:min(100vh,calc(100vw*9/16))}</style></head><body></body>';
+  var f = document.createElement('iframe');
+  f.src = src; f.allow = 'autoplay; fullscreen; gamepad';
+  f.onload = function () { f.focus(); };
+  document.body.appendChild(f);
+  document.addEventListener('pointerdown', function () { f.focus(); });
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -30,6 +51,7 @@
     </div>
     <div class="t-wallet">
       <div class="coin-badge"><span class="coin-ico">🪙</span><b data-coins>0</b></div>
+      <button class="gem-badge hidden" data-gem-btn title="เติม Gems"><span>💎</span><b data-gems>0</b><i>+</i></button>
       <button class="btn gold" id="btn-shop">ร้านค้า 🛒</button>
       <button class="btn gold" id="btn-pass">ภารกิจ & Pass 🎟️<i id="pass-dot" class="dot hidden"></i></button>
     </div>
@@ -38,6 +60,7 @@
   <!-- play modes, stacked on the left so the character stays in view on the right -->
   <nav class="t-menu">
     <div class="t-label">เลือกโหมด</div>
+    <button class="btn big tut-btn" id="btn-tutorial">🎓 บทสอนมือใหม่ <small>1 นาที</small></button>
     <button class="btn big" id="btn-start">▶ เล่นคนเดียว</button>
     <button class="btn big alt" id="btn-online">🌐 เล่นออนไลน์</button>
     <button class="btn big rank" id="btn-ranked">🏆 Ranked</button>
@@ -98,9 +121,10 @@
       <div id="char-name" class="char-name"></div>
       <div id="char-title" class="char-title"></div>
       <div id="char-ult" class="char-ult"></div>
-      <div class="stat"><span>ความเร็ว</span><div class="bar"><i id="st-speed"></i></div></div>
-      <div class="stat"><span>อัตราเร่ง</span><div class="bar"><i id="st-accel"></i></div></div>
-      <div class="stat"><span>การควบคุม</span><div class="bar"><i id="st-handling"></i></div></div>
+      <div class="stat" data-stat="speed"><span>ความเร็ว</span><button class="tn" data-d="-1">−</button><div class="bar"><i id="st-speed"></i></div><button class="tn" data-d="1">+</button></div>
+      <div class="stat" data-stat="accel"><span>อัตราเร่ง</span><button class="tn" data-d="-1">−</button><div class="bar"><i id="st-accel"></i></div><button class="tn" data-d="1">+</button></div>
+      <div class="stat" data-stat="handling"><span>การควบคุม</span><button class="tn" data-d="-1">−</button><div class="bar"><i id="st-handling"></i></div><button class="tn" data-d="1">+</button></div>
+      <div class="tune-row"><span id="tune-left"></span><button class="tn wide" id="btn-tune-reset">ค่าเดิม</button></div>
     </div>
     <div class="row">
       <button class="btn ghost" data-go="title">◀ กลับ</button>
@@ -114,7 +138,7 @@
   <div class="panel right-panel">
     <div class="shop-head">
       <h2>ร้านค้า</h2>
-      <div class="coin-badge"><span class="coin-ico">🪙</span><b data-coins>0</b></div>
+      <div class="badges"><div class="coin-badge"><span class="coin-ico">🪙</span><b data-coins>0</b></div><button class="gem-badge hidden" data-gem-btn title="เติม Gems"><span>💎</span><b data-gems>0</b><i>+</i></button></div>
     </div>
     <div class="shop-sub">สกินบอร์ด + ไฟ Booster • เปลี่ยนแค่สี ไม่เพิ่มความเร็ว • ใช้ได้กับทุกตัวละคร</div>
     <div id="shop-grid" class="shop-grid"></div>
@@ -159,6 +183,31 @@
     </div>
     <div id="ps-msg" class="msg"></div>
     <div class="row"><button class="btn ghost" data-go="title">◀ กลับ</button></div>
+  </div>
+</section>
+
+<!-- ===== 💎 Gems top-up (real money, js/pay.js) ===== -->
+<section id="scr-topup" class="screen dim">
+  <div class="panel center-panel small wide topup-panel">
+    <div class="shop-head">
+      <h2>💎 เติม Gems</h2>
+      <div class="gem-badge static"><span>💎</span><b id="tu-balance">0</b></div>
+    </div>
+    <div class="topup-sub">ใช้ Gems ซื้อสกินพิเศษในร้านค้า • เติมครั้งแรกของแต่ละแพ็กได้ <b>x2</b></div>
+    <div id="tu-login">
+      <label class="field">อีเมล (Gems เก็บไว้ในบัญชี ไม่หายแม้เปลี่ยนเครื่อง)<input id="tu-email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+      <button class="btn" id="tu-send">ส่งลิงก์เข้าสู่ระบบ</button>
+    </div>
+    <div id="tu-account" class="hidden">
+      <div class="offer-acc">บัญชี: <b id="tu-user"></b> <button class="chip" id="tu-logout">ออกจากระบบ</button></div>
+      <div id="tu-packs" class="tu-packs"></div>
+      <div class="offer-pm">บัตรเครดิต/เดบิต หรือพร้อมเพย์ ชำระผ่าน Stripe</div>
+      <details class="tu-history"><summary>ประวัติ Gems</summary><ul id="tu-history"></ul></details>
+    </div>
+    <div class="tu-note">อายุต่ำกว่า 18 ปี กรุณาขออนุญาตผู้ปกครองก่อนเติมเงิน • Gems ไม่มีวันหมดอายุ แลกคืนเป็นเงินไม่ได้
+      • ถ้าจ่ายแล้วไม่ได้รับ Gems ภายใน 10 นาที ติดต่อเราพร้อมอีเมลบัญชีและเวลาที่ชำระ</div>
+    <div id="tu-msg" class="msg"></div>
+    <div class="row"><button class="btn ghost" id="tu-back">◀ กลับ</button></div>
   </div>
 </section>
 
@@ -225,6 +274,25 @@
   <div class="panel center-panel">
     <h2>เลือกด่าน</h2>
     <div id="track-grid" class="track-grid"></div>
+    <!-- AI Track Designer (js/game.js, trackai.js on the server): a player's description becomes a track -->
+    <div id="ai-track" class="ai-track hidden" role="dialog" aria-labelledby="ai-title">
+      <div class="ai-box">
+        <h3 id="ai-title">✨ ให้ AI ออกแบบด่าน</h3>
+        <p class="ai-sub">พิมพ์บอกว่าอยากได้ด่านแบบไหน AI (Claude โดย Anthropic) จะออกแบบเส้นทาง ความสูง ความกว้าง จุดกระโดด และธีมให้ แล้วลงแข่งได้ทันที</p>
+        <textarea id="ai-prompt" maxlength="300" rows="3" placeholder="เช่น ด่านภูเขาไฟ โค้งหักศอกเยอะ มีกระโดดข้ามลาวา 3 จุด"></textarea>
+        <div class="ai-ideas">
+          <button class="chip" data-idea="สนามรูปหัวใจริมทะเล โค้งกว้าง เหมาะกับมือใหม่">💗 หัวใจริมทะเล</button>
+          <button class="chip" data-idea="เมืองนีออนยามค่ำ ทางตรงยาวมาก ๆ สลับโค้งหักศอก ซิ่งสุดทาง">🌃 นีออนทางตรงยาว</button>
+          <button class="chip" data-idea="ถนนลอยฟ้าเหนือเมฆ กระโดดข้ามช่องว่างเยอะ ๆ ท้าทายสุด ๆ">☁️ กระโดดลอยฟ้า</button>
+          <button class="chip" data-idea="ภูเขาน้ำแข็ง ถนนคดเคี้ยวเหมือนงู ขึ้นลงเนิน">🐍 งูน้ำแข็ง</button>
+        </div>
+        <div id="ai-msg" class="ai-msg" aria-live="polite"></div>
+        <div class="row">
+          <button class="btn ghost" id="ai-close">ปิด</button>
+          <button class="btn big" id="ai-go">✨ สร้างด่าน</button>
+        </div>
+      </div>
+    </div>
     <!-- race options sit side by side under the tracks; the track list scrolls inside the panel if space runs out -->
     <div class="race-opts">
       <div class="diff-row">
@@ -301,6 +369,7 @@
     <div class="item-slot" id="hud-item"></div>
     <div class="item-name" id="hud-item-name"></div>
   </div>
+  <div id="ult-arts"></div>  <!-- one artwork per character (made by game.js), sliding in while their ultimate runs -->
   <div class="hud-br">
     <div class="speed"><span id="hud-speed">0</span><small>km/h</small></div>
     <div class="boost-panel" id="boost-panel">
@@ -322,6 +391,21 @@
   </div>
   <div id="big-msg"></div>
   <div id="start-tip" class="hidden">กดเร่งตอนขึ้น GO! = ออกตัว BOOST Lv.3 🚀</div>
+  <!-- tutorial (js/game.js): one step at a time, each done by doing it -->
+  <div id="tut" class="tut hidden" aria-live="polite">
+    <div class="tut-head"><span class="tut-step" id="tut-step"></span><span class="tut-title" id="tut-title"></span></div>
+    <div class="tut-text" id="tut-text"></div>
+    <div class="tut-bar"><i id="tut-bar"></i></div>
+    <button class="chip tut-skip" id="tut-skip">ข้าม ▶</button>
+  </div>
+  <div id="tut-done" class="tut-done hidden">
+    <h3>🎉 เก่งมาก! พร้อมแข่งจริงแล้ว</h3>
+    <p>เร่ง • เลี้ยว • ดริฟต์รับเทอร์โบ • Booster 3 จังหวะ • ไอเท็ม • ท่าไม้ตาย<br>เก็บไอเท็มโจมตีคู่แข่ง แล้วเข้าเส้นชัยเป็นที่ 1 ใน 3 รอบ!</p>
+    <div class="row">
+      <button class="btn ghost" id="tut-menu">กลับเมนู</button>
+      <button class="btn big" id="tut-race">🏁 แข่งจริงเลย</button>
+    </div>
+  </div>
   <div id="wrong-way" class="hidden">⟲ WRONG WAY</div>
   <!-- touch controls (phones / tablets) -->
   <div id="touch-ui">
@@ -377,16 +461,20 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/BufferGeometryUtils.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="js/config.js"></script>
+<script src="js/ev.js"></script>
 <script src="js/fx.js"></script>
 <script src="js/optimize.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/net.js"></script>
+<script src="js/rules.js"></script>
 <script src="js/chibi.js"></script>
 <script src="js/boss.js"></script>
 <script src="js/shop.js"></script>
 <script src="js/pass.js"></script>
 <script src="js/account.js"></script>
 <script src="js/pay.js"></script>
+<script src="js/econ.js"></script>
+<script src="js/tracks.js"></script>
 <script src="js/track.js"></script>
 <script src="js/game.js"></script>
 <script src="js/touch.js"></script>

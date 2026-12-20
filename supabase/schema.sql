@@ -47,3 +47,98 @@ create table if not exists public.ranked_results (
 -- the leaderboard is served by the game server; players never touch these tables directly
 alter table public.ranked enable row level security;
 alter table public.ranked_results enable row level security;
+
+-- ---------- 💎 Gems (real-money top-up currency) ----------
+-- Safe to run again on an existing database. Gems live only here: every change is a row in gem_ledger and the
+-- balance is their sum, so a top-up, a purchase and a refund can each be traced. Written only by the game server.
+
+-- the Stripe payment behind each purchase, so a refund (charge.refunded) can find it
+alter table public.purchases add column if not exists payment_intent text;
+create index if not exists purchases_payment_intent on public.purchases (payment_intent);
+
+create table if not exists public.gem_ledger (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  delta integer not null,                 -- + top-up, - purchase or refund
+  reason text not null,                   -- 'topup:gems_180', 'topup:gems_180:x2', 'buy:g_holo', 'refund:gems_180'
+  ref text not null unique,               -- one row per event, so retries never count twice: 'stripe:cs_...', 'buy:<user>:<item>', 'refund:cs_...'
+  created_at timestamptz not null default now()
+);
+create index if not exists gem_ledger_user on public.gem_ledger (user_id, id);
+
+alter table public.gem_ledger enable row level security;
+drop policy if exists "read own gems" on public.gem_ledger;
+create policy "read own gems" on public.gem_ledger for select using (auth.uid() = user_id);
+
+-- spend gems on an item, all or nothing. Returns the new balance, -1 when there are not enough gems,
+-- -2 when the item is already owned. A per-player lock keeps two purchases at once from both passing the check.
+create or replace function public.spend_gems(uid uuid, cost integer, item text) returns integer
+language plpgsql security definer set search_path = public as $$
+declare bal integer;
+begin
+  if cost <= 0 then raise exception 'bad cost'; end if;
+  perform pg_advisory_xact_lock(hashtext('gems:' || uid::text));
+  if exists (select 1 from gem_ledger where ref = 'buy:' || uid::text || ':' || item) then return -2; end if;
+  select coalesce(sum(delta), 0) into bal from gem_ledger where user_id = uid;
+  if bal < cost then return -1; end if;
+  insert into gem_ledger (user_id, delta, reason, ref) values (uid, -cost, 'buy:' || item, 'buy:' || uid::text || ':' || item);
+  return bal - cost;
+end $$;
+-- only the server (service role) may call it
+revoke execute on function public.spend_gems(uuid, integer, text) from public, anon, authenticated;
+
+-- ---------- 🪙 coins, skins and Season Pass of signed-in players (economy.js) ----------
+-- Safe to run again. One row per player, written only by the game server after checking the shared rules (js/rules.js),
+-- so a player can't give themselves coins from the browser. Guests keep their save in the browser.
+create table if not exists public.player_saves (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  coins integer not null default 200,
+  owned text[] not null default '{}',        -- skins bought with coins, Pass skins, the Starter Pack skin (gem skins: gem_ledger)
+  skin text not null default 'default',
+  pass jsonb not null default '{}',          -- { season, xp, free, prem, premium, day, missions, bonus }
+  granted bigint[] not null default '{}',    -- purchases (purchases.id) already paid out into this save
+  daily jsonb not null default '{}',         -- today's reward counters, against farming races: { day, soloCoins, soloRaces, soloAt, onlineCoins }
+  imported boolean not null default false,   -- a guest's browser save was brought in (once)
+  version integer not null default 0,        -- bumped on every write; a write from an older copy is refused
+  updated_at timestamptz not null default now()
+);
+alter table public.player_saves enable row level security;
+drop policy if exists "read own save" on public.player_saves;
+create policy "read own save" on public.player_saves for select using (auth.uid() = user_id);
+
+-- where coins and XP came from: 'solo', 'online', 'boss', 'pass', 'import', 'buy:<skin>'
+create table if not exists public.econ_log (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  reason text not null,
+  coins integer not null default 0,
+  xp integer not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists econ_log_user on public.econ_log (user_id, id);
+alter table public.econ_log enable row level security;
+
+-- online races the server stopped counting (speed, teleport, skipped road): for checking cheating reports
+create table if not exists public.race_flags (
+  id bigint generated always as identity primary key,
+  user_id uuid references auth.users (id) on delete set null,
+  name text,
+  track integer,
+  ranked boolean not null default false,
+  why text not null,
+  created_at timestamptz not null default now()
+);
+alter table public.race_flags enable row level security;
+
+-- playtest metrics (metrics.js, docs/METRICS.md): small anonymous game events, one row each. No names or emails:
+-- device is a random id the browser made. src 'local' = played on the developer's computer.
+create table if not exists public.events (
+  id bigint generated always as identity primary key,
+  ts timestamptz not null default now(),
+  device text not null,
+  type text not null,
+  data jsonb,
+  src text not null default 'web'
+);
+create index if not exists events_ts on public.events (ts);
+alter table public.events enable row level security;

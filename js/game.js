@@ -18,7 +18,7 @@
   const ULTS = {
     flame: { name: 'ทางไฟ', desc: 'ทิ้งไฟไว้ข้างหลัง ใครวิ่งทับจะช้าลง (โล่กันได้)', color: 0xff5a10 },
     glide: { name: 'ร่อนลม', desc: 'กระโดดลอยร่อนข้ามช่องว่างและสิ่งกีดขวาง', color: 0x5aff8a },
-    veil: { name: 'ล่องหน', desc: 'ล่องหน ไม่โดนโจมตี มิสไซล์ล็อกเป้าไม่ได้', color: 0x9a6aff },
+    veil: { name: 'ล่องหน', desc: 'ล่องหน ไม่โดนโจมตี มิสไซล์ล็อกเป้าไม่ได้', color: 0xff2bd6 },
     thruster: { name: 'ไฟไอพ่นยักษ์', desc: 'ไฟไอพ่นลูกใหญ่ ใครโดนชนจะกระเด็นและช้าลง (โล่กันได้)', color: 0x66ffee },
     ice: { name: 'ถนนน้ำแข็ง', desc: 'ทิ้งน้ำแข็งไว้ข้างหลัง ใครวิ่งทับจะลื่นไถล', color: 0x9ae8ff },
     storm: { name: 'ลมพายุ', desc: 'พายุหมุนรอบตัว ผลักคนใกล้ๆ ให้กระเด็นออกด้านข้าง', color: 0xd8f6ff },
@@ -195,9 +195,11 @@
     if (name === 'title') { endRace(); show('scr-title'); setMenuModel(PB.shop.dress(PB.CHARACTERS[state.charIdx], PB.shop.skin)); updatePassBadge(); }
     if (name === 'char') { endRace(); show('scr-char'); selectChar(state.charIdx); }
     if (name === 'track') { endRace(); show('scr-track'); }
+    if (name === 'shop' || name === 'pass' || name === 'offer') metric('screen', { s: name });
     if (name === 'shop') { endRace(); show('scr-shop'); openShop(); }
     if (name === 'pass') { endRace(); show('scr-pass'); openPass(); }
     if (name === 'offer') { endRace(); show('scr-offer'); $('offer-msg').textContent = ''; renderOffer(); }
+    if (name === 'topup') { endRace(); show('scr-topup'); $('tu-msg').textContent = ''; renderTopup(); PB.pay.syncWallet().catch(() => {}); }
     if (name === 'ranked') { endRace(); show('scr-ranked'); $('rk-msg').textContent = ''; openRanked(); }
     if (name === 'online') { endRace(); show('scr-online'); $('on-msg').textContent = ''; }
     if (name === 'lobby') { endRace(); show('scr-lobby'); renderLobby(); $('on-msg').textContent = ''; }
@@ -212,13 +214,13 @@
     if (state.mode === 'solo') { goScreen('track'); return; }
     if (state.mode === 'boss') { startRace(null, { boss: true }); return; }
     if (state.mode === 'ranked') { goScreen('ranked'); return; }
-    if (PB.net.room) { PB.net.send({ t: 'setChar', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin }); goScreen('lobby'); }
+    if (PB.net.room) { PB.net.send({ t: 'setChar', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, tune: myTune() }); goScreen('lobby'); }
     else goScreen('online');
   });
   $('btn-shop').addEventListener('click', () => { audio.init(); goScreen('shop'); });
   $('btn-race').addEventListener('click', () => startRace());
   $('btn-resume').addEventListener('click', () => togglePause(false));
-  $('btn-restart').addEventListener('click', () => startRace(null, { boss: !!(race && race.bossMode) }));
+  $('btn-restart').addEventListener('click', () => startRace(null, { boss: !!(race && race.bossMode), tutorial: !!(race && race.tutorial) }));
   $('btn-quit').addEventListener('click', () => { leaveOnline(); goScreen('title'); });
   $('btn-again').addEventListener('click', () => {
     if (race && race.ranked) { leaveOnline(); goScreen('ranked'); return; }   // a ranked room is for one race
@@ -248,6 +250,7 @@
   $('btn-menu').addEventListener('click', () => { leaveOnline(); goScreen('title'); });
 
   // ---------------- online lobby ----------------
+  const metric = (type, data) => { if (PB.ev) PB.ev(type, data); };   // playtest metrics (js/ev.js, docs/METRICS.md)
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } } };
   $('on-name').value = store.get('pb-name') || '';
@@ -261,7 +264,7 @@
     $('on-msg').textContent = 'กำลังเชื่อมต่อ...';
     try { await PB.net.connect(server); }
     catch (e) { $('on-msg').textContent = `เชื่อมต่อเซิร์ฟเวอร์ ${server} ไม่ได้ (เปิด server.js แล้วหรือยัง?)`; return; }
-    PB.net.send(Object.assign({ name, char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin }, msg));
+    PB.net.send(Object.assign({ name, char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, tune: myTune() }, msg));
   }
   $('btn-create').addEventListener('click', () => connectAnd({ t: 'create' }));
   $('btn-join').addEventListener('click', () => {
@@ -291,7 +294,7 @@
     const slots = room.players.map(p => {
       const c = PB.CHARACTERS.find(x => x.id === p.char) || PB.CHARACTERS[0];
       return `<li class="${p.id === PB.net.id ? 'me' : ''}"><img src="${portraits[c.id] || ''}" alt="">` +
-        `<div><div class="nm">${p.id === room.host ? '👑 ' : ''}${esc(p.name)}</div><div class="sub">${c.name}${p.id === PB.net.id ? ' • คุณ' : ''}</div></div></li>`;
+        `<div><div class="nm">${p.id === room.host ? '👑 ' : ''}${esc(p.name)}</div><div class="sub">${c.name}${p.tune ? ' • ⚙ ' + p.tune.speed + '/' + p.tune.accel + '/' + p.tune.handling : ''}${p.id === PB.net.id ? ' • คุณ' : ''}</div></div></li>`;
     });
     for (let i = room.players.length; i < 8; i++) slots.push('<li class="empty">🤖 บอท AI</li>');
     $('lb-players').innerHTML = slots.join('');
@@ -299,7 +302,7 @@
     $('lb-track').disabled = $('lb-diff').disabled = $('lb-items').disabled = !host;
     $('lb-start').classList.toggle('hidden', !host);
     $('lb-start').disabled = room.racing;
-    $('lb-wait').textContent = room.racing ? 'ห้องนี้กำลังแข่งอยู่... รอหัวห้องพากลับล็อบบี้' : host ? 'คุณเป็นหัวห้อง เลือกด่านแล้วกดเริ่มแข่งได้เลย' : 'รอหัวห้องกดเริ่มแข่ง...';
+    $('lb-wait').textContent = (state.tuneRefused ? '⚠ เซิร์ฟเวอร์ไม่รับค่าสถานะที่ปรับ จะแข่งด้วยค่ามาตรฐาน • ' : '') + (room.racing ? 'ห้องนี้กำลังแข่งอยู่... รอหัวห้องพากลับล็อบบี้' : host ? 'คุณเป็นหัวห้อง เลือกด่านแล้วกดเริ่มแข่งได้เลย' : 'รอหัวห้องกดเริ่มแข่ง...');
   }
 
   // ---------------- invite links ----------------
@@ -410,6 +413,21 @@
   });
   // the server's verdict on a ranked race; it can arrive before or after this player's results screen
   PB.net.on('rankedResult', m => { rk.result = m; renderRankedResult(); });
+  // online, signed in: what the server paid out after watching this player finish (it may come before the results screen)
+  PB.net.on('reward', m => {
+    if (m.save) PB.econ.apply(m.save);
+    if (!race || !race.online) return;
+    race.reward = m.error ? null : m.reward;
+    if (race.phase === 'done') renderReward(race.reward);
+  });
+  // the server caught this player's racer breaking the rules: it no longer counts, and pays nothing
+  PB.net.on('flagged', m => {
+    console.warn('[race] flagged by the server:', m.why);
+    if (!race || !race.online) return;
+    race.flagged = true;
+    bigMsg('⚠️ ข้อมูลการแข่งผิดปกติ', true);
+    if (race.phase === 'done') renderReward(null);
+  });
   function renderRankedResult() {
     const el = $('res-ranked'), m = rk.result;
     el.classList.toggle('hidden', !(race && race.ranked));
@@ -427,6 +445,8 @@
     if (state.screen === 'online') goScreen('lobby');
     else if (state.screen === 'lobby') renderLobby();
   });
+  // the server refused our stat tuning (it breaks the rules): we race with the racer's own stats, and the lobby says so
+  net.on('tuneRefused', () => { state.tuneRefused = true; if (state.screen === 'lobby') renderLobby(); });
   net.on('error', m => {
     if (state.screen === 'ranked') { rk.queued = false; $('rk-msg').textContent = m.msg; renderRanked(); }
     else $('on-msg').textContent = m.msg;
@@ -438,6 +458,7 @@
     rk.queued = false; rk.result = null;
     startRace(m.grid);
     race.ranked = !!m.ranked;
+    metric('race_start', { mode: race.ranked ? 'ranked' : 'online', char: race.player.def.id });
   });
   net.on('lobby', () => { if (state.mode === 'online') goScreen('lobby'); });
   net.on('state', m => {
@@ -485,6 +506,24 @@
 
   // character grid
   let portraits = {};
+  // Characters with artwork (def.art, def.artFace = [centre x, centre y, square size] of the face in the picture's pixels)
+  // show a crop of it on their card instead of the rendered head. Off for now: every card shows the rendered head
+  // (the artwork still slides in for the ultimate). Set CARD_ART = true to bring it back.
+  const CARD_ART = false;
+  async function artPortraits() {
+    if (!CARD_ART) return;
+    await Promise.all(PB.CHARACTERS.filter(c => c.art && c.artFace).map(async c => {
+      try {
+        // onload rather than decode(), which can stall; and never hold up the boot for more than a few seconds
+        const img = new Image();
+        const ok = await new Promise(res => { img.onload = () => res(true); img.onerror = () => res(false); setTimeout(() => res(false), 4000); img.src = c.art; });
+        if (!ok) return;
+        const [cx, cy, s] = c.artFace, out = document.createElement('canvas'); out.width = out.height = 160;
+        out.getContext('2d').drawImage(img, cx - s / 2, cy - s / 2, s, s, 0, 0, 160, 160);
+        portraits[c.id] = out.toDataURL();
+      } catch (e) { console.warn('artwork for ' + c.id + ' could not be loaded', e); }
+    }));
+  }
   function buildCharGrid() {
     const grid = $('char-grid');
     grid.innerHTML = '';
@@ -504,11 +543,57 @@
     $('char-title').textContent = c.title;
     const u = c.ult && ULTS[c.ult];
     $('char-ult').innerHTML = u ? `★ ท่าไม้ตาย Lv.4: <b>${u.name}</b> — ${u.desc}` : 'ท่าไม้ตาย Lv.4: ยังไม่มี (เร็วๆ นี้)';
-    $('st-speed').style.width = c.stats.speed * 20 + '%';
-    $('st-accel').style.width = c.stats.accel * 20 + '%';
-    $('st-handling').style.width = c.stats.handling * 20 + '%';
+    showStats(c);
     setMenuModel(PB.shop.dress(c, PB.shop.skin));
   }
+
+  // ---------------- stat tuning: a fixed budget of points per racer ----------------
+  // The budget is the sum of the racer's own stats. Points can be moved between speed / accel / handling, each staying
+  // 1..5 and at most TUNE_SPAN away from the racer's own value: a racer can lean further into a style, never get more in total.
+  const TUNE_KEY = 'pb.tune', STAT_KEYS = ['speed', 'accel', 'handling'], TUNE_SPAN = 2;
+  const tunes = (() => { try { return JSON.parse(localStorage.getItem(TUNE_KEY)) || {}; } catch (e) { return {}; } })();
+  const saveTunes = () => { try { localStorage.setItem(TUNE_KEY, JSON.stringify(tunes)); } catch (e) { /* storage unavailable */ } };
+  const statSum = s => STAT_KEYS.reduce((n, k) => n + s[k], 0);
+  const tuneLo = (c, k) => Math.max(1, c.stats[k] - TUNE_SPAN), tuneHi = (c, k) => Math.min(5, c.stats[k] + TUNE_SPAN);
+  const tuneOk = (c, s) => STAT_KEYS.every(k => Number.isInteger(s[k]) && s[k] >= tuneLo(c, k) && s[k] <= tuneHi(c, k)) && statSum(s) <= statSum(c.stats);
+  // the stats this player races with: their saved tuning when it is within the rules, otherwise the racer's own
+  function tunedStats(c) {
+    const t = tunes[c.id];
+    return t && tuneOk(c, t) ? { speed: t.speed, accel: t.accel, handling: t.handling } : Object.assign({}, c.stats);
+  }
+  // what goes to the server with our character: the tuning, or null when racing with the racer's own stats.
+  // The server checks it against the same rules and puts its verdict in the starting grid (Ranked always gets null).
+  function myTune() { state.tuneRefused = false; const c = PB.CHARACTERS[state.charIdx]; return tunes[c.id] ? tunedStats(c) : null; }
+  // Ranked races use every racer's own stats, so the tuning is shown but locked there
+  const tuneLocked = () => state.mode === 'ranked';
+  function showStats(c) {
+    const locked = tuneLocked(), s = locked ? Object.assign({}, c.stats) : tunedStats(c), left = statSum(c.stats) - statSum(s);
+    STAT_KEYS.forEach(k => {
+      const bar = $('st-' + k), row = bar.closest('.stat');
+      bar.style.width = s[k] * 20 + '%';
+      bar.parentNode.style.setProperty('--base', c.stats[k]);   // a tick marks the racer's own value
+      row.querySelector('[data-d="-1"]').disabled = locked || s[k] <= tuneLo(c, k);
+      row.querySelector('[data-d="1"]').disabled = locked || s[k] >= tuneHi(c, k) || left <= 0;
+      row.classList.toggle('up', s[k] > c.stats[k]);
+      row.classList.toggle('down', s[k] < c.stats[k]);
+    });
+    $('tune-left').innerHTML = locked ? '🔒 Ranked ใช้ค่ามาตรฐานของตัวละคร'
+      : left > 0 ? `แต้มเหลือ <b>${left}</b> — กด + เพื่อใช้`
+      : `แต้มรวม <b>${statSum(c.stats)}</b> • ย้ายแต้มได้ไม่เกิน ±${TUNE_SPAN} ต่อค่า`;
+    $('btn-tune-reset').disabled = locked || !tunes[c.id];
+  }
+  document.querySelectorAll('#scr-char .stat').forEach(row => row.querySelectorAll('.tn').forEach(b => b.addEventListener('click', () => {
+    if (tuneLocked()) return;
+    const c = PB.CHARACTERS[state.charIdx], s = tunedStats(c);
+    s[row.dataset.stat] += +b.dataset.d;
+    if (!tuneOk(c, s)) return;
+    if (STAT_KEYS.every(k => s[k] === c.stats[k])) delete tunes[c.id]; else tunes[c.id] = s;
+    saveTunes(); audio.sfx('select'); showStats(c);
+  })));
+  $('btn-tune-reset').addEventListener('click', () => {
+    const c = PB.CHARACTERS[state.charIdx];
+    delete tunes[c.id]; saveTunes(); audio.sfx('select'); showStats(c);
+  });
 
   // ---------------- shop ----------------
   // the showroom model wears whichever skin is picked in the grid, so it can be tried before buying
@@ -527,7 +612,8 @@
     const grid = $('shop-grid');
     grid.innerHTML = PB.shop.shown().map(k => {
       const sw = swatch(k.id);
-      const tag = k.id === PB.shop.skin ? '✔ ใส่อยู่' : PB.shop.owns(k.id) ? (k.pass ? '🎟️ Pass' : k.pack ? '🎁 Pack' : 'มีแล้ว') : `🪙 ${k.price.toLocaleString()}`;
+      const tag = k.id === PB.shop.skin ? '✔ ใส่อยู่' : PB.shop.owns(k.id) ? (k.pass ? '🎟️ Pass' : k.pack ? '🎁 Pack' : 'มีแล้ว')
+        : k.gem ? `💎 ${gemPrice(k.id).toLocaleString()}` : `🪙 ${k.price.toLocaleString()}`;
       return `<div class="shop-card r-${k.rarity}${k.id === shopUI.sel ? ' sel' : ''}" data-skin="${k.id}">` +
         `<div class="sw" style="background:${sw}"></div><div class="nm">${k.name}</div><div class="pr">${tag}</div></div>`;
     }).join('');
@@ -543,22 +629,51 @@
     const act = $('btn-shop-act');
     if (id === PB.shop.skin) { act.textContent = '✔ ใส่อยู่'; act.disabled = true; }
     else if (PB.shop.owns(id)) { act.textContent = 'ใส่สกินนี้'; act.disabled = false; }
+    else if (k.gem) { act.textContent = `ซื้อ 💎 ${gemPrice(id).toLocaleString()}`; act.disabled = false; }
     else { act.textContent = `ซื้อ 🪙 ${k.price.toLocaleString()}`; act.disabled = false; }
     buildShopGrid();
     setMenuModel(PB.shop.dress(PB.CHARACTERS[state.charIdx], id));
   }
   function openShop() { pickSkin(PB.shop.skin); }
-  $('btn-shop-act').addEventListener('click', () => {
-    const id = shopUI.sel, k = PB.shop.find(id);
-    if (PB.shop.owns(id)) PB.shop.equip(id);
-    else if (!PB.shop.buy(id)) {
-      $('shop-msg').textContent = `เหรียญไม่พอ ขาดอีก 🪙 ${(k.price - PB.shop.coins).toLocaleString()} ลงแข่งเพื่อรับเหรียญ!`;
+  const gemPrice = id => PB.pay.gemItems[id] || 0;
+  // a gem skin: the server takes the gems, then the skin is given and worn
+  async function buyWithGems(id) {
+    const pay = PB.pay, cost = gemPrice(id), act = $('btn-shop-act');
+    if (!pay.user) { topupFrom = 'shop'; goScreen('topup'); $('tu-msg').textContent = 'เข้าสู่ระบบก่อน เพื่อใช้ 💎 Gems'; return; }
+    if (pay.gems !== null && pay.gems < cost) {
+      $('shop-msg').innerHTML = `💎 ไม่พอ ขาดอีก ${(cost - pay.gems).toLocaleString()} <button class="chip" id="shop-topup">เติม Gems</button>`;
+      $('shop-topup').addEventListener('click', () => { topupFrom = 'shop'; goScreen('topup'); });
       return;
+    }
+    act.disabled = true; $('shop-msg').textContent = 'กำลังซื้อ...';
+    let msg = '';
+    try {
+      await pay.buyItem(id);
+      PB.shop.equip(id); msg = '✔ ได้รับสกินแล้ว';
+    } catch (e) {
+      msg = e.status === 402 ? '💎 ไม่พอ เติม Gems ก่อนนะ' : e.status === 409 ? 'มีสกินนี้แล้ว' : 'ซื้อไม่สำเร็จ ลองใหม่อีกครั้ง';
+    }
+    pickSkin(id); $('shop-msg').textContent = msg;
+  }
+  $('btn-shop-act').addEventListener('click', async () => {
+    const id = shopUI.sel, k = PB.shop.find(id), act = $('btn-shop-act');
+    if (!PB.shop.owns(id) && k.gem) { buyWithGems(id); return; }
+    if (PB.shop.owns(id)) PB.shop.equip(id);
+    else {
+      // signed in, the server takes the coins (economy.js); as a guest it happens in this browser
+      act.disabled = true; $('shop-msg').textContent = PB.shop.signedIn ? 'กำลังซื้อ...' : '';
+      const r = await PB.shop.buy(id);
+      act.disabled = false;
+      if (r !== 'ok') {
+        $('shop-msg').textContent = r === 'coins' ? `เหรียญไม่พอ ขาดอีก 🪙 ${(k.price - PB.shop.coins).toLocaleString()} ลงแข่งเพื่อรับเหรียญ!`
+          : 'ซื้อไม่สำเร็จ ลองใหม่อีกครั้ง';
+        return;
+      }
     }
     audio.sfx('finish');
     pickSkin(id);
     $('shop-msg').textContent = 'ใส่สกินแล้ว!';
-    if (PB.net.room) PB.net.send({ t: 'setChar', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin });
+    if (PB.net.room) PB.net.send({ t: 'setChar', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, tune: myTune() });
   });
 
   // ---------------- daily missions + season pass ----------------
@@ -597,16 +712,24 @@
       cols += `<div class="ps-col${t <= tier ? ' reached' : ''}${t === tier + 1 ? ' next' : ''}"><div class="ps-num">${t}</div>${cell(t, false)}${cell(t, true)}</div>`;
     }
     $('ps-track').innerHTML = cols;
-    $('ps-track').querySelectorAll('.ps-cell.ready').forEach(c => c.addEventListener('click', () => {
-      const rw = pass.claim(+c.dataset.tier, c.dataset.prem === '1');
-      if (rw) claimed([rw]);
-    }));
+    $('ps-track').querySelectorAll('.ps-cell.ready').forEach(c => c.addEventListener('click', () => claimTiers(+c.dataset.tier, c.dataset.prem === '1')));
     $('ps-claim').disabled = !pass.pending();
     const price = PB.pay.priceText(pass.PREMIUM_PRODUCT);
     $('ps-buy').textContent = pass.premium ? '✔ พรีเมียมแล้ว' : price ? `ปลดล็อก ${price}` : 'ปลดล็อกพรีเมียม';
     $('ps-buy').disabled = pass.premium;
     $('ps-login').classList.toggle('hidden', pass.premium || !PB.pay.enabled || !!PB.account.user || !$('ps-login').dataset.asked);
     updatePassBadge();
+  }
+  // claim one tier, or 'all'; signed in, the server hands the rewards out (economy.js)
+  let claiming = false;
+  async function claimTiers(tier, premium) {
+    if (claiming) return;
+    claiming = true; $('ps-claim').disabled = true;
+    try {
+      const got = await pass.claim(tier, premium);
+      if (got.length) claimed(got); else renderPass();
+    } catch (e) { $('ps-msg').textContent = 'รับรางวัลไม่สำเร็จ ลองใหม่อีกครั้ง'; renderPass(); }
+    claiming = false;
   }
   function claimed(list) {
     audio.sfx('finish');
@@ -622,7 +745,9 @@
     $('ps-track').scrollLeft = Math.max(0, next.offsetLeft - $('ps-track').clientWidth / 2);
   }
   $('btn-pass').addEventListener('click', () => { audio.init(); goScreen('pass'); });
-  $('ps-claim').addEventListener('click', () => { const got = pass.claimAll(); if (got.length) claimed(got); });
+  $('ps-claim').addEventListener('click', () => claimTiers('all'));
+  // the account's save changed (signed in / out, a purchase paid out, a reward): show it
+  PB.econ.onChange(() => { updatePassBadge(); if (state.screen === 'pass') renderPass(); if (state.screen === 'shop') pickSkin(shopUI.sel); });
   // premium Pass: real money through Stripe (js/pay.js); a signed-in account keeps it across devices
   $('ps-buy').addEventListener('click', async () => {
     const pay = PB.pay;
@@ -695,9 +820,120 @@
     }
   });
 
-  // track grid with minimap previews
-  function buildTrackGrid() {
+  // ---------------- 💎 Gems top-up (real money, js/pay.js) ----------------
+  let topupFrom = 'title';   // where ◀ goes back to
+  const baht = amount => (amount / 100).toLocaleString() + ' บาท';
+  const showGems = () => {
+    document.querySelectorAll('[data-gem-btn]').forEach(b => b.classList.toggle('hidden', !pay.enabled));
+    document.querySelectorAll('[data-gems]').forEach(e => { e.textContent = pay.gems === null ? (pay.user ? '…' : '0') : pay.gems.toLocaleString(); });
+  };
+  document.querySelectorAll('[data-gem-btn]').forEach(b => b.addEventListener('click', () => {
+    audio.init(); topupFrom = state.screen === 'shop' ? 'shop' : 'title'; goScreen('topup');
+  }));
+  $('tu-back').addEventListener('click', () => goScreen(topupFrom));
+  function ledgerLine(x) {
+    const [kind, what, x2] = x.reason.split(':');
+    const label = kind === 'buy' ? `ซื้อสกิน ${PB.shop.find(what).name}`
+      : kind === 'topup' ? `เติมแพ็ก ${((pay.products[what] || {}).gems || 0).toLocaleString()} 💎${x2 ? ' (x2 ครั้งแรก)' : ''}`
+      : kind === 'refund' ? `คืนเงินแพ็ก ${((pay.products[what] || {}).gems || 0).toLocaleString()} 💎` : x.reason;
+    const when = new Date(x.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
+    return `<li><span>${esc(label)}</span><small>${when}</small><b class="${x.delta < 0 ? 'neg' : 'pos'}">${x.delta > 0 ? '+' : ''}${x.delta.toLocaleString()}</b></li>`;
+  }
+  function renderTopup() {
+    showGems();
+    if (state.screen !== 'topup') return;
+    $('tu-balance').textContent = pay.gems === null ? '–' : pay.gems.toLocaleString();
+    $('tu-login').classList.toggle('hidden', !pay.enabled || !!pay.user);
+    $('tu-account').classList.toggle('hidden', !pay.enabled || !pay.user);
+    if (!pay.enabled) { $('tu-msg').textContent = 'เซิร์ฟเวอร์นี้ยังไม่เปิดระบบเติมเงิน'; return; }
+    if (!pay.user) return;
+    $('tu-user').textContent = pay.user.email || 'ผู้เล่น';
+    $('tu-packs').innerHTML = pay.gemPacks().map(p =>
+      `<button class="tu-pack${p.x2 ? ' x2' : ''}" data-pack="${p.id}">${p.x2 ? '<em>x2 ครั้งแรก</em>' : ''}` +
+      `<b>💎 ${(p.gems * (p.x2 ? 2 : 1)).toLocaleString()}</b><s>${p.x2 ? p.gems.toLocaleString() : ''}</s><span>${baht(p.amount)}</span></button>`).join('');
+    $('tu-packs').querySelectorAll('.tu-pack').forEach(b => b.addEventListener('click', () => buyPack(b.dataset.pack)));
+    $('tu-history').innerHTML = pay.history.length ? pay.history.map(ledgerLine).join('') : '<li class="empty">ยังไม่มีรายการ</li>';
+  }
+  async function buyPack(id) {
+    audio.sfx('select');
+    $('tu-packs').querySelectorAll('button').forEach(b => { b.disabled = true; });
+    $('tu-msg').textContent = 'กำลังไปหน้าชำระเงิน...';
+    try { await pay.buy(id); }
+    catch (e) { renderTopup(); $('tu-msg').textContent = 'เปิดหน้าชำระเงินไม่สำเร็จ ลองใหม่อีกครั้ง'; }
+  }
+  $('tu-send').addEventListener('click', async () => {
+    const email = $('tu-email').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('tu-msg').textContent = 'ใส่อีเมลให้ถูกต้อง'; return; }
+    $('tu-send').disabled = true; $('tu-msg').textContent = 'กำลังส่ง...';
+    try { await pay.login(email); $('tu-msg').textContent = `ส่งลิงก์ไปที่ ${email} แล้ว เปิดอีเมลบนเครื่องนี้แล้วกดลิงก์เพื่อเข้าสู่ระบบ`; }
+    catch (e) { $('tu-msg').textContent = 'ส่งลิงก์ไม่สำเร็จ ลองใหม่อีกครั้ง (' + e.message + ')'; }
+    $('tu-send').disabled = false;
+  });
+  $('tu-logout').addEventListener('click', () => pay.logout());
+  const payChanged = pay.onChange;
+  pay.onChange = () => { payChanged(); renderTopup(); if (state.screen === 'shop') buildShopGrid(); };
+  showGems();
+
+  // ---------------- AI Track Designer (trackai.js on the server) ----------------
+  // Tracks Claude designed for this player are kept in this browser (newest first) and raced solo like any track;
+  // online rooms and Ranked only use the built-in tracks, which the server knows (raceguard.js).
+  const AI_KEY = 'pb-ai-tracks', AI_MAX = 8, BUILTIN_TRACKS = PB.TRACKS.length;
+  const aiTracks = (() => { try { const a = JSON.parse(localStorage.getItem(AI_KEY)); return Array.isArray(a) ? a.slice(0, AI_MAX) : []; } catch (e) { return []; } })();
+  const saveAiTracks = () => { try { localStorage.setItem(AI_KEY, JSON.stringify(aiTracks)); } catch (e) { /* storage full or off */ } };
+  // PB.TRACKS = the built-in tracks, then the AI ones; state.trackIdx indexes it
+  function syncAiTracks() { PB.TRACKS.length = BUILTIN_TRACKS; PB.TRACKS.push(...aiTracks); }
+  syncAiTracks();
+  let aiAvailable = false;
+  PB.account.ready.then(() => { aiAvailable = !!PB.account.config.aiTracks; if (state.screen === 'track') renderTrackCards(); });
+  function openAiDesigner() {
+    $('ai-msg').classList.remove('busy');
+    $('ai-msg').textContent = aiAvailable ? '' : 'เซิร์ฟเวอร์นี้ยังไม่เปิดระบบ AI ออกแบบด่าน';
+    $('ai-go').disabled = !aiAvailable;
+    $('ai-track').classList.remove('hidden');
+    if (aiAvailable) $('ai-prompt').focus();
+    metric('ai_open', { on: aiAvailable });
+  }
+  $('ai-close').addEventListener('click', () => { if (!$('ai-go').dataset.busy) $('ai-track').classList.add('hidden'); });
+  document.querySelectorAll('[data-idea]').forEach(b => b.addEventListener('click', () => { audio.sfx('select'); $('ai-prompt').value = b.dataset.idea; }));
+  $('ai-go').addEventListener('click', async () => {
+    const prompt = $('ai-prompt').value.trim();
+    if (prompt.length < 3) { $('ai-msg').textContent = 'พิมพ์บอกก่อนว่าอยากได้ด่านแบบไหน'; return; }
+    audio.sfx('select');
+    const go = $('ai-go'), msg = $('ai-msg');
+    go.disabled = true; go.dataset.busy = '1';
+    msg.textContent = 'AI กำลังออกแบบด่าน (ประมาณ 20-60 วินาที)'; msg.classList.add('busy');
+    const asked = performance.now();
+    try {
+      const r = await fetch('/api/track/design', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok || !body.track) throw new Error(body.error || 'HTTP ' + r.status);
+      const t = body.track;
+      metric('ai_made', { secs: Math.round((performance.now() - asked) / 1000), theme: t.theme, tries: t.attempts });
+      aiTracks.unshift(t); aiTracks.length = Math.min(aiTracks.length, AI_MAX);
+      saveAiTracks(); syncAiTracks();
+      state.trackIdx = BUILTIN_TRACKS;   // the new track, first of the AI ones
+      renderTrackCards();
+      $('ai-track').classList.add('hidden');
+      audio.sfx('finish');
+      $('ai-prompt').value = '';
+    } catch (e) {
+      msg.textContent = /^[฀-๿]/.test(e.message) ? e.message : 'สร้างด่านไม่สำเร็จ ลองใหม่อีกครั้ง';
+      metric('ai_fail', { why: String(e.message).slice(0, 80) });
+    } finally {
+      msg.classList.remove('busy'); go.disabled = false; delete go.dataset.busy;
+    }
+  });
+
+  // track grid with minimap previews; the first card opens the AI Track Designer
+  function renderTrackCards() {
     const grid = $('track-grid');
+    grid.innerHTML = '';
+    if (state.trackIdx >= PB.TRACKS.length) state.trackIdx = 0;
+    const make = document.createElement('div');
+    make.className = 'track-card ai-new';
+    make.innerHTML = '<div class="ai-spark">✨</div><h3>AI สร้างด่าน</h3><div class="th">พิมพ์บอก แล้ว AI ออกแบบให้</div>';
+    make.addEventListener('click', () => { audio.sfx('select'); openAiDesigner(); });
+    grid.appendChild(make);
     PB.TRACKS.forEach((t, i) => {
       const d = document.createElement('div');
       d.className = 'track-card' + (i === state.trackIdx ? ' sel' : '');
@@ -710,13 +946,27 @@
       ctx.fillStyle = gr; ctx.fillRect(0, 0, 280, 200);
       drawPath(ctx, pts, 280, 200, 22, t.theme === 'neon' ? '#22f0ff' : '#ffffff', 7);
       d.appendChild(cv);
-      d.insertAdjacentHTML('beforeend', `<h3>${t.name}</h3><div class="th">${t.th}</div><p>${t.desc}</p>`);
+      d.insertAdjacentHTML('beforeend', `<h3>${esc(t.name)}</h3><div class="th">${esc(t.th)}</div><p>${esc(t.desc || '')}</p>`);
+      if (t.ai) {
+        // made by the AI Track Designer: labelled as such, with what the player asked for, and can be removed
+        d.insertAdjacentHTML('beforeend', '<span class="ai-badge">✨ AI</span><button class="ai-del" title="ลบด่านนี้" aria-label="ลบด่านนี้">✕</button>');
+        d.title = 'ออกแบบโดย AI จากคำขอ: ' + (t.prompt || '');
+        d.querySelector('.ai-del').addEventListener('click', e => {
+          e.stopPropagation(); audio.sfx('select');
+          aiTracks.splice(i - BUILTIN_TRACKS, 1); saveAiTracks(); syncAiTracks();
+          if (state.trackIdx >= i) state.trackIdx = Math.max(0, state.trackIdx === i ? 0 : state.trackIdx - 1);
+          renderTrackCards();
+        });
+      }
       d.addEventListener('click', () => {
         audio.sfx('select'); state.trackIdx = i;
-        document.querySelectorAll('.track-card').forEach((e, k) => e.classList.toggle('sel', k === i));
+        grid.querySelectorAll('.track-card').forEach(e => e.classList.toggle('sel', e === d));
       });
       grid.appendChild(d);
     });
+  }
+  function buildTrackGrid() {
+    renderTrackCards();
     // items on / off: off means no item boxes on the track (boost pads and the Booster still work)
     document.querySelectorAll('[data-items]').forEach(b => {
       b.classList.toggle('sel', (b.dataset.items === '1') === state.items);
@@ -1086,6 +1336,8 @@
           }
           if (hit('KeyE', 'KeyJ')) this.useItem();
         }
+      } else if (this.isPlayer && race.autopilot) {
+        if (canControl) this.think(dt, track);   // showcase mode: the player's racer drives itself
       } else if (this.isPlayer && !this.finished) {
         inp.brake = down('KeyS', 'ArrowDown') ? 1 : 0;
         // touch: hold GO to run; holding DRIFT runs too, so one thumb can drift without also holding GO
@@ -1422,32 +1674,23 @@
         const a = (this.isPlayer ? 0.35 : 0.12) + Math.sin(race.time * 14) * 0.05;
         m.root.traverse(o => { if (o.isMesh && o.material && o.material.userData.veil) o.material.opacity = o.material.userData.veil.o * a; });
       }
-      // ...wrapped in a black wind aura: a shell of dark air streaming back around rider and board, fading in and out
-      if (veil || (m.veilAura && m.veilAura.visible)) {
-        if (!m.veilAura) { m.veilAura = makeVeilAura(); m.root.add(m.veilAura); }
-        const u = m.veilAura.material.uniforms;
-        u.uFade.value += ((veil ? 1 : 0) - u.uFade.value) * Math.min(1, dt * (veil ? 7 : 4));
-        u.uTime.value = race.time;
-        m.veilAura.visible = u.uFade.value > 0.02;
-      }
-      // ...and circled by wisps of shadow that rise as they turn, each living a short cycle so the ring keeps churning
-      if (veil || (m.shadowWisps && m.shadowWisps.visible)) {
-        if (!m.shadowWisps) { m.shadowWisps = makeShadowWisps(); m.root.add(m.shadowWisps); }
-        const w = m.shadowWisps, u = w.userData;
-        u.fade += ((veil ? 1 : 0) - u.fade) * Math.min(1, dt * (veil ? 6 : 3));
+      // ...and trailed by streaks of neon light, magenta and cyan, shooting back from around rider and board
+      if (veil || (m.neonStreaks && m.neonStreaks.visible)) {
+        if (!m.neonStreaks) { m.neonStreaks = makeNeonStreaks(); m.root.add(m.neonStreaks); }
+        const w = m.neonStreaks, u = w.userData;
+        u.fade += ((veil ? 1 : 0) - u.fade) * Math.min(1, dt * (veil ? 8 : 3));
         w.visible = u.fade > 0.02;
-        const see = this.isPlayer ? 0.7 : 0.45;   // veiled rivals stay hard to spot
+        const see = this.isPlayer ? 1 : 0.6;   // a veiled rival's light is fainter, so they stay hard to spot
         for (const it of u.items) {
-          const t = (race.time * 0.7 + it.ph) % 1, a = it.a + race.time * 3.2 + t * 1.2;   // t: 0..1 through one rise
-          const life = Math.sin(t * Math.PI), y = 0.2 + t * 3.2, r = it.r * (1 + 0.25 * t);
-          for (const s of [it.smoke, it.rim]) { s.position.set(Math.cos(a) * r, y, Math.sin(a) * r); s.scale.setScalar(it.k * (0.7 + 0.8 * t)); }
-          it.rim.scale.multiplyScalar(1.25);   // violet glow a little wider than the smoke it lights
-          it.smoke.material.opacity = Math.min(1, 1.3 * life) * u.fade * see;
-          it.rim.material.opacity = 0.9 * life * u.fade * see;
+          const t = (race.time * it.speed + it.ph) % 1;           // 0..1 through one dash
+          if (t < it.last) newStreakLane(it);                       // each dash leaves from a new spot round the rider
+          it.last = t;
+          const len = it.len * (0.4 + t);                          // stretches as it flies off
+          // back and outward from the rider (a fan, so the chase camera sees lines, not one bright column)
+          it.mesh.position.set(it.x + it.dir.x * t * 6.5, 1.6 + (it.y - 1.6) + it.dir.y * t * 6.5, 1 + it.dir.z * t * 6.5).addScaledVector(it.dir, len / 2);   // tail leaves from the rider, head leads
+          it.mesh.scale.set(it.w, it.w, len);
+          it.mesh.material.opacity = Math.sin(Math.min(1, t * 1.3) * Math.PI) * u.fade * see;
         }
-      }
-      if (veil && m.root.position.distanceTo(camera.position) < 150) {
-        this.swirl(m, { n: 2, strands: 2, spin: 3.2, r: [1.6, 2.4], y: [0.3, 3], up: 2, around: 3, life: 0.6, size: [0.35, 0.05], color: 0xa05aff });
       }
       if (ult === 'flame' || ult === 'ice') {   // drop a fire / ice patch behind the board every 0.12s
         this.fireAcc += dt;
@@ -1488,16 +1731,16 @@
         this.swirl(m, { n: 5, strands: 2, spin: 5, r: [1.2, 2.2], y: [0.2, 3], up: 3, around: 2, life: 0.5, size: [0.45, 0.1],
           color: c => Math.random() < 0.5 ? c.setHex(0xff4fa8) : c.setHex(0x3dffe0) });
       }
-      // Storm Beat whirlwind round Sky, fading in and out with the ultimate
+      // Storm Beat whirlwind round Mira, fading in and out with the ultimate
       if (ult === 'storm' || (m.windVortex && m.windVortex.visible)) {
         if (!m.windVortex) { m.windVortex = makeWindVortex(); m.root.add(m.windVortex); }
         const v = m.windVortex, u = v.userData, on = ult === 'storm';
         u.fade += ((on ? 1 : 0) - u.fade) * Math.min(1, dt * (on ? 6 : 3));
         v.visible = u.fade > 0.02;
-        v.rotation.y -= dt * 9;   // turns the way the streaks run
+        v.rotation.z -= dt * 7;   // the tunnel spins about the line of travel
         u.bands.forEach((b, i) => {
-          b.material.map.offset.x -= dt * (1.6 + i * 0.2);
-          b.material.opacity = (0.55 + Math.sin(race.time * 7 + i * 1.7) * 0.15) * u.fade;
+          b.material.map.offset.x -= dt * (3.2 + i * 0.3);   // streaks rush back along the ribbons
+          b.material.opacity = (0.8 + Math.sin(race.time * 7 + i * 1.7) * 0.15) * u.fade;
         });
       }
       if (close && ult === 'storm') {   // ring of wind streaks spinning around the racer
@@ -1833,39 +2076,6 @@
     }
   }
 
-  // Shadow Veil aura: a bullet-shaped shell (rounded nose ahead, open behind) around rider and board. The shader draws
-  // smoky black air with a dim violet rim, and dashes of darker wind racing back along it with a slight swirl.
-  let veilGeo = null;
-  const VEIL_VS = `
-    varying vec3 vPos; varying vec3 vN; varying vec3 vView;
-    void main() {
-      vPos = position;
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      vN = normalize(normalMatrix * normal); vView = normalize(-mv.xyz);
-      gl_Position = projectionMatrix * mv;
-    }`;
-  const VEIL_FS = `
-    uniform float uTime, uFade; uniform vec3 uDark, uEdge;
-    varying vec3 vPos; varying vec3 vN; varying vec3 vView;
-    float hash(float n) { return fract(sin(n) * 43758.5453); }
-    void main() {
-      float rim = 1.0 - abs(dot(normalize(vN), normalize(vView)));
-      rim = pow(rim, 1.6);
-      float ang = atan(vPos.x, vPos.y - 1.55) / 6.2832 + 0.5;    // around the shell
-      float along = vPos.z;                                      // + is the nose
-      // wind dashes: 22 lanes around, each with its own phase and speed, swirling a little as they run back
-      float lanes = 22.0, lp = ang * lanes + along * 0.18 + uTime * 0.35;
-      float lane = floor(lp), r = hash(lane);
-      float across = 1.0 - abs(fract(lp) - 0.5) * 2.0;
-      float t = fract(along * (0.16 + r * 0.08) + uTime * (1.3 + r * 1.2) + r * 7.0);
-      float dash = smoothstep(0.0, 0.06, t) * smoothstep(0.55, 0.12, t) * pow(across, 5.0);
-      dash *= smoothstep(2.85, 2.1, along);                      // lanes meet at the tip: no starburst there
-      float nose = smoothstep(0.5, 2.6, along);                  // the front pushes the air: thicker
-      float tail = smoothstep(-3.1, -1.0, along);                // the open back fades out
-      float a = (0.05 + rim * 0.55 + dash * 0.6 + nose * 0.14) * tail * uFade;
-      vec3 col = mix(uDark, uEdge, clamp(rim * 0.6 + dash * 0.5, 0.0, 1.0));   // violet-tinged streaks still show at night
-      gl_FragColor = vec4(col, clamp(a, 0.0, 0.85));
-    }`;
   // Radiant Light glow: two additive sprites (a bright core and a wide soft halo) centred on Sunny's body
   let radiantTex = null;
   function makeRadiantGlow() {
@@ -1953,7 +2163,7 @@
       cage.add(new THREE.Mesh(jaggedTube(pts, 0.12), u.glow));
     }
   }
-  // Storm Beat: a whirlwind round Sky - translucent ribbons of wind spiralling up around the rider, spinning fast
+  // Storm Beat: a whirlwind round Mira - translucent ribbons of wind spiralling up around the rider, spinning fast
   let windTex = null;
   function makeWindVortex() {
     if (!windTex) {   // streaky band: wispy lines along its length, fading out at both edges
@@ -1970,17 +2180,25 @@
       g.globalCompositeOperation = 'destination-out'; g.fillStyle = edge; g.fillRect(0, 0, 256, 64);
       windTex = new THREE.CanvasTexture(c); windTex.wrapS = THREE.RepeatWrapping;
     }
+    // The whirlwind streams out behind Mira like a slipstream: ribbons corkscrew round the line of travel from just in front
+    // of her to far behind (-Z), flaring wider and fading out toward the tail, and the whole tunnel spins about that line.
     const vortex = new THREE.Group(), bands = [];
+    vortex.position.y = 1.5;   // the tunnel's axis runs through her middle
     for (let b = 0; b < 4; b++) {
-      const N = 48, a0 = b * Math.PI / 2, turns = 1.3, w = 0.55, pos = [], uv = [], idx = [];
+      const N = 64, a0 = b * Math.PI / 2, turns = 1.6, w = 0.6, pos = [], uv = [], col = [], idx = [];
       for (let i = 0; i <= N; i++) {
-        const t = i / N, a = a0 + t * turns * Math.PI * 2, r = 1.5 + 0.9 * t, y = 0.05 + 3.3 * t;
-        for (const s of [0, 1]) { pos.push(Math.cos(a) * r, y + (s - 0.5) * w, Math.sin(a) * r); uv.push(t * 2, s); }
+        const t = i / N, a = a0 + t * turns * Math.PI * 2, r = 1.5 + 1.3 * t, z = 1.2 - 9 * t;
+        const fadeIn = Math.min(1, t / 0.08), fade = fadeIn * Math.pow(1 - t, 1.4);   // soft nose, long fading tail
+        for (const s of [0, 1]) {
+          pos.push(Math.cos(a) * r, Math.sin(a) * r * 0.85, z + (s - 0.5) * w);
+          uv.push(t * 3, s); col.push(fade, fade, fade);   // additive: darker vertices = more see-through
+        }
         if (i < N) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
       }
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
-      const mat = new THREE.MeshBasicMaterial({ map: windTex.clone(), color: b % 2 ? 0xbff4ff : 0xffffff, transparent: true, opacity: 0,
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx);
+      const mat = new THREE.MeshBasicMaterial({ map: windTex.clone(), vertexColors: true, color: b % 2 ? 0xbff4ff : 0xffffff, transparent: true, opacity: 0,
         side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
       mat.map.needsUpdate = true; mat.map.offset.x = Math.random();
       const band = new THREE.Mesh(geo, mat); vortex.add(band); bands.push(band);
@@ -2035,48 +2253,46 @@
     whirl.userData = { items, fade: 0 };
     return whirl;
   }
-  // Shadow Veil: wisps of shadow circling Dusk - dark smoky puffs edged with violet, drifting up as they orbit
-  const wispTex = {};
-  function wispTexture(kind) {
-    if (wispTex[kind]) return wispTex[kind];
-    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
-    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    if (kind === 'smoke') { gr.addColorStop(0, 'rgba(14,6,26,0.95)'); gr.addColorStop(0.55, 'rgba(30,12,50,0.6)'); gr.addColorStop(1, 'rgba(30,12,50,0)'); }
-    else { gr.addColorStop(0, 'rgba(170,100,255,0.5)'); gr.addColorStop(0.5, 'rgba(120,50,220,0.22)'); gr.addColorStop(1, 'rgba(90,30,200,0)'); }
-    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-    const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;   // keep the smoke truly dark
-    return (wispTex[kind] = tex);
-  }
-  function makeShadowWisps() {
-    const group = new THREE.Group(), items = [], n = 12;
-    for (let i = 0; i < n; i++) {
-      const smoke = new THREE.Sprite(new THREE.SpriteMaterial({ map: wispTexture('smoke'), transparent: true, opacity: 0, depthWrite: false }));
-      const rim = new THREE.Sprite(new THREE.SpriteMaterial({ map: wispTexture('rim'), transparent: true, opacity: 0, depthWrite: false,
-        blending: THREE.AdditiveBlending }));
-      smoke.userData.fx = rim.userData.fx = true;
-      group.add(smoke, rim);
-      items.push({ smoke, rim, a: i / n * Math.PI * 2, ph: Math.random(), r: 2.3 + Math.random() * 0.5, k: 1.2 + Math.random() * 0.8 });   // just outside the black wind shell
+
+  // Shadow Veil (Neon): thin streaks of light racing back past the rider - a bright core fading to a coloured tail.
+  // Each is two crossed ribbons so it reads from any camera angle; additive, so the bloom turns them into neon.
+  let neonGeo = null, neonTex = null;
+  function makeNeonStreaks() {
+    if (!neonGeo) {
+      // texture v=1 (the bright head) ends up at +Z, the front
+      const a = new THREE.PlaneGeometry(1, 1).rotateX(Math.PI / 2), v = new THREE.PlaneGeometry(1, 1).rotateX(Math.PI / 2).rotateZ(Math.PI / 2);
+      neonGeo = THREE.BufferGeometryUtils.mergeBufferGeometries([a, v]);   // flat + upright ribbon, 1 long along Z
+      const c = document.createElement('canvas'); c.width = 16; c.height = 128; const g = c.getContext('2d');
+      const along = g.createLinearGradient(0, 0, 0, 128);                 // v=1 (top) is the head, the tail fades out
+      along.addColorStop(0, 'rgba(255,255,255,1)'); along.addColorStop(0.15, 'rgba(255,255,255,0.9)'); along.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = along; g.fillRect(0, 0, 16, 128);
+      g.globalCompositeOperation = 'destination-in';                       // soft edges across the ribbon
+      const across = g.createLinearGradient(0, 0, 16, 0);
+      across.addColorStop(0, 'rgba(0,0,0,0)'); across.addColorStop(0.5, 'rgba(0,0,0,1)'); across.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = across; g.fillRect(0, 0, 16, 128);
+      neonTex = new THREE.CanvasTexture(c);
     }
+    const group = new THREE.Group(), items = [], cols = [0xff2bd6, 0x22e6ff, 0xff2bd6, 0x22e6ff, 0xc8f4ff];
+    for (let i = 0; i < 22; i++) {
+      const mat = new THREE.MeshBasicMaterial({ map: neonTex, color: cols[i % cols.length], transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const mesh = new THREE.Mesh(neonGeo, mat);
+      mesh.userData.fx = true; mesh.frustumCulled = false; mesh.renderOrder = 3;
+      group.add(mesh);
+      items.push({ mesh, ph: i / 22 + Math.random() * 0.05, speed: rand(1.6, 2.6), len: rand(2.2, 4.2), w: i % 5 === 4 ? 0.18 : rand(0.26, 0.4),
+        x: 0, y: 0, dir: null, last: 1 });
+    }
+    items.forEach(newStreakLane);
     group.userData = { items, fade: 0 };
     return group;
   }
-  function makeVeilAura() {
-    if (!veilGeo) {
-      // profile: (radius, z) from the nose back to the open tail; a lathe turns it round the Y axis, then Y -> forward
-      const prof = [[0.05, 2.9], [0.6, 2.8], [1.05, 2.45], [1.4, 1.8], [1.55, 1.0], [1.6, 0], [1.55, -1.4], [1.4, -3.1]]
-        .map(([r, z]) => new THREE.Vector2(r, z));
-      veilGeo = new THREE.LatheGeometry(prof, 40);
-      veilGeo.rotateX(Math.PI / 2);                 // lathe axis Y -> Z: the nose points forward (+Z, where the board heads)
-      veilGeo.scale(1, 1.05, 1);                    // a touch taller than wide: rider standing on the board
-      veilGeo.translate(0, 1.55, 0);
-      veilGeo.computeVertexNormals();
-    }
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uFade: { value: 0 }, uDark: { value: new THREE.Color(0x07040c) }, uEdge: { value: new THREE.Color(0x6a36b0) } },
-      vertexShader: VEIL_VS, fragmentShader: VEIL_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    const aura = new THREE.Mesh(veilGeo, mat);
-    aura.renderOrder = 3; aura.visible = false; aura.frustumCulled = false;
-    return aura;
+  // a streak's start round the rider's outline, and its heading: mostly straight back, splaying away from the body
+  const ZFWD = new V3(0, 0, 1);
+  function newStreakLane(it) {
+    const ang = rand(0, Math.PI * 2), rx = rand(1, 1.9), ry = rand(0.8, 1.5);
+    it.x = Math.cos(ang) * rx; it.y = Math.max(0.35, 1.6 + Math.sin(ang) * ry);
+    it.dir = new V3(it.x * 0.3, (it.y - 1.6) * 0.2, -1).normalize();
+    it.mesh.quaternion.setFromUnitVectors(ZFWD, it.dir);   // the ribbon's bright head (+Z) points the way it flies
   }
 
   // small arcs and sparks around a shocked rider
@@ -2348,11 +2564,11 @@
     $('hud').classList.remove('hidden');
     state.screen = 'race';
     const scene = new THREE.Scene();
-    const tdef = opts.boss ? PB.BOSS_TRACK : PB.TRACKS[state.trackIdx];
+    const tdef = opts.boss ? PB.BOSS_TRACK : PB.TRACKS[opts.tutorial ? 0 : state.trackIdx];   // the tutorial always runs on Coral Cove
     const track = PB.buildTrack(tdef, scene);
     race = { scene, track, racers: [], boxes: [], projectiles: [], mines: [], effects: [], fires: [], bolts: [], time: 0, phase: 'countdown', cd: 4.2, stats: {},
       shake: 0, flash: 0, paused: false, standingsT: 0, finishT: 0, camPos: null, camLook: null,
-      online: !!grid && PB.net.connected(), pidSeq: 0, netT: 0, start: { state: 'wait' }, laps: opts.boss ? 1 : LAPS, bossMode: !!opts.boss };
+      online: !!grid && PB.net.connected(), pidSeq: 0, netT: 0, start: { state: 'wait' }, laps: opts.boss ? 1 : opts.tutorial ? 999 : LAPS, bossMode: !!opts.boss, tutorial: !!opts.tutorial };
     document.body.classList.toggle('boss-mode', !!opts.boss);
     race.particles = new PB.fx.Particles(scene, Q.particles);
     scene.add(camera);                       // speed lines ride on the camera
@@ -2362,7 +2578,7 @@
     post.u.uSat.value = th.grade.sat; post.u.uContrast.value = th.grade.contrast;
 
     // grid: 4 rows x 2. Solo: 7 random bots and the player starts at the back
-    if (!grid && opts.boss) {   // boss stage: just you (and the fish)
+    if (!grid && (opts.boss || opts.tutorial)) {   // boss stage: just you (and the fish); the tutorial: just you
       grid = [{ id: 'me', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, bot: false, local: true }];
     }
     if (!grid) {
@@ -2372,22 +2588,27 @@
     }
     const myId = race.online ? PB.net.id : 'me';
     grid.forEach((g, i) => {
-      const def = PB.shop.dress(PB.CHARACTERS.find(c => c.id === g.char) || PB.CHARACTERS[0], g.skin);
+      const ch = PB.CHARACTERS.find(c => c.id === g.char) || PB.CHARACTERS[0];
       const row = Math.floor(i / 2), col = i % 2;
       const idx = track.N - 4 - row * 5;
-      const lat = opts.boss ? 0 : (col ? -1 : 1) * track.W * 0.4 + (row % 2 ? 1.5 : -1.5);
+      const lat = opts.boss || opts.tutorial ? 0 : (col ? -1 : 1) * track.W * 0.4 + (row % 2 ? 1.5 : -1.5);
       const mine = g.id === myId;
+      // stat tuning: offline our own racer uses the saved tuning; online every racer uses the server's verdict
+      // (g.tune: checked against the rules, always null in Ranked), so a tuning the server refused never races
+      const stats = race.online ? (g.tune || ch.stats) : mine ? tunedStats(ch) : ch.stats;
+      const def = Object.assign({}, PB.shop.dress(ch, g.skin), { stats: Object.assign({}, stats) });
       const r = new Racer(def, mine, track, idx, lat, scene, state.diff,
         { ctrl: mine ? 'local' : g.bot ? 'bot' : 'remote', netId: g.id, name: (g.tier ? g.tier + ' ' : '') + (g.name || def.name) });
       r.lap = 0;
       race.racers.push(r);
     });
     race.player = race.racers.find(r => r.isPlayer);
+    ultArt(race.player.def);   // the player's cut-in picture, fetched now so it shows at once
     race.player.gauge = 50;
     if (opts.boss) setupBoss();
 
     // item boxes (none when items are switched off; the Boss Stage always has its shields and turbos)
-    race.items = !!opts.boss || state.items !== false;
+    race.items = !!opts.boss || !!opts.tutorial || state.items !== false;
     document.querySelector('.hud-item').classList.toggle('hidden', !race.items);
     document.querySelector('.t-item').classList.toggle('hidden', !race.items);
     const mat = itemBoxMaterial();
@@ -2410,11 +2631,16 @@
     audio.startEngine();
     snapCamera();
     if (opts.boss) bigMsg('หนีให้ถึง GOAL!', true); else bigMsg('', false);
+    if (opts.tutorial) tutorialStart();
+    if (!race.online) metric('race_start', { mode: opts.boss ? 'boss' : opts.tutorial ? 'tutorial' : 'solo', track: tdef.id, ai: !!tdef.ai, char: race.player.def.id });
   }
 
   function endRace() {
     if (!race) return;
     $('start-tip').classList.add('hidden');
+    $('tut').classList.add('hidden'); $('tut-done').classList.add('hidden'); tut.i = -1;
+    // a cut-in still playing belongs to this race: stop it, or it replays when the HUD shows again
+    stopUltArt(); hudCache.artId = null;
     document.body.classList.remove('boss-mode');
     audio.stopEngine();
     race.lines.dispose();
@@ -2440,6 +2666,9 @@
     audio.sfx('finish');
     const p = race.player;
     p.place = race.racers.filter(r => r.finished).length;
+    metric('race_finish', { mode: race.ranked ? 'ranked' : race.online ? 'online' : 'solo', place: p.place, secs: Math.round(race.time) });
+    // online: this race's stats for the daily missions; sent before the finish report, which the server pays out on
+    if (race.online) PB.net.send({ t: 'stats', stats: race.stats });
     bigMsg(p.place === 1 ? 'WINNER! 🏆' : 'FINISH!', true);
     race.phase = 'finished';
     race.finishT = 3.5;
@@ -2453,18 +2682,49 @@
     $('res-title').textContent = p.place === 1 ? '🏆 ชนะเลิศ! 🏆' : `จบอันดับที่ ${p.place}`;
     renderResults();
     const online = race.online;
-    const coins = PB.shop.reward(p.place, state.diff, online);
-    const ps = PB.pass.recordRace({ place: p.place, online, stats: race.stats });
-    $('res-coins').innerHTML = `ได้รับ <b>🪙 +${coins + ps.coins}</b> <b class="xp">+${ps.xp} XP</b> <span>รวม 🪙 ${PB.shop.coins.toLocaleString()}</span>`;
-    $('res-pass').innerHTML = (ps.tierAfter > ps.tierBefore ? `<div class="tier-up">🎟️ Season Pass ขึ้น TIER ${ps.tierAfter}!${PB.pass.pending() ? ' ไปรับรางวัลได้เลย' : ''}</div>` : '') +
-      ps.completed.map(t => `<div>✅ ภารกิจสำเร็จ: ${t}</div>`).join('');
-    updatePassBadge();
+    $('res-pass').innerHTML = '';
+    if (!PB.shop.signedIn) {
+      // guest: coins and Pass XP are kept in this browser
+      const coins = PB.shop.guestReward(p.place, state.diff, online);
+      const ps = PB.pass.guestRecordRace({ place: p.place, online, stats: race.stats });
+      renderReward({ coins, xp: ps.xp, passCoins: ps.coins, completed: ps.completed, tierBefore: ps.tierBefore, tierAfter: ps.tierAfter });
+    } else if (online) {
+      // signed in online: the server pays out once it has watched this player finish (net 'reward' / 'flagged')
+      if (race.reward || race.flagged) renderReward(race.reward);
+      else {
+        $('res-coins').innerHTML = '<span>กำลังบันทึกรางวัลกับเซิร์ฟเวอร์...</span>';
+        const r = race;
+        setTimeout(() => { if (race === r && !r.reward && !r.flagged) $('res-coins').innerHTML = '<span>เซิร์ฟเวอร์นี้ไม่ได้บันทึกรางวัลให้บัญชีของคุณ</span>'; }, 10000);
+      }
+    } else {
+      // signed in against bots: the server pays out (it limits how fast and how much, see economy.js)
+      $('res-coins').innerHTML = '<span>กำลังบันทึกรางวัล...</span>';
+      const r = race;
+      PB.econ.soloRace({ place: p.place, diff: state.diff, stats: race.stats })
+        .then(rw => { if (race === r) renderReward(rw); })
+        .catch(e => {
+          if (race !== r) return;
+          $('res-coins').innerHTML = `<span>${e.status === 429 ? 'แข่งเร็วเกินไป รอบนี้ไม่ได้รับรางวัล' : 'บันทึกรางวัลไม่สำเร็จ'}</span>`;
+        });
+    }
     $('btn-again').textContent = race.ranked ? 'Ranked อีกรอบ' : online ? (PB.net.isHost() ? 'กลับล็อบบี้ (ทุกคน)' : 'กลับล็อบบี้') : 'แข่งอีกครั้ง';
     $('btn-tracks').classList.toggle('hidden', online || !!race.ranked);
     $('btn-chars').classList.toggle('hidden', online || !!race.ranked);
     renderRankedResult();
     $('scr-results').classList.add('show');
     audio.stopEngine();
+  }
+  // what a race paid: { coins, xp, passCoins, completed, tierBefore, tierAfter, capped }; null when the server refused it
+  function renderReward(rw) {
+    if (!rw) {
+      $('res-coins').innerHTML = `<span>${race && race.flagged ? '⚠️ เซิร์ฟเวอร์ตรวจพบข้อมูลการแข่งผิดปกติ รอบนี้ไม่ได้รับรางวัล' : 'รอบนี้ไม่ได้รับรางวัล'}</span>`;
+      return;
+    }
+    $('res-coins').innerHTML = `ได้รับ <b>🪙 +${(rw.coins + (rw.passCoins || 0)).toLocaleString()}</b>` + (rw.xp ? ` <b class="xp">+${rw.xp} XP</b>` : '') +
+      ` <span>รวม 🪙 ${PB.shop.coins.toLocaleString()}</span>` + (rw.capped ? ' <span>(ถึงเพดานเหรียญจากการแข่งของวันนี้แล้ว)</span>' : '');
+    $('res-pass').innerHTML = (rw.tierAfter > rw.tierBefore ? `<div class="tier-up">🎟️ Season Pass ขึ้น TIER ${rw.tierAfter}!${PB.pass.pending() ? ' ไปรับรางวัลได้เลย' : ''}</div>` : '') +
+      (rw.completed || []).map(t => `<div>✅ ภารกิจสำเร็จ: ${t}</div>`).join('');
+    updatePassBadge();
   }
   // online the table keeps filling in as other players cross the line
   function renderResults() {
@@ -2478,6 +2738,164 @@
   }
 
 
+  // ---------------- tutorial: a practice run on Coral Cove, one skill at a time, each finished by doing it ----------------
+  // need: seconds of doing it (check returns dt while it's being done) or a count of a race stat (count). enter: set up
+  // the step (a full Booster gauge, a full ultimate). The run has no bots and no finish, and pays nothing.
+  const TUT_KEY = 'pb-tutorial-done';
+  const TUT = [
+    { title: 'เร่งความเร็ว', need: 2, check: (p, dt) => (p.speed > 40 ? dt : 0),
+      keys: 'กด <b>W</b> หรือ <b>↑</b> ค้างไว้ เพื่อพุ่งไปข้างหน้า', touch: 'กดปุ่ม <b>เร่ง</b> ค้างไว้ เพื่อพุ่งไปข้างหน้า' },
+    { title: 'เลี้ยว', need: 1.5, check: (p, dt) => (Math.abs(p.input.steer) > 0.3 && p.speed > 15 ? dt : 0),
+      keys: 'กด <b>A / D</b> หรือ <b>← →</b> เลี้ยวตามโค้ง', touch: '<b>ลากนิ้วซ้าย</b> ไปทางซ้าย-ขวา เพื่อเลี้ยวตามโค้ง' },
+    { title: 'ดริฟต์รับเทอร์โบ', need: 2, count: 'drift',
+      keys: 'ตอนเลี้ยว กด <b>Space</b> ค้างให้บอร์ดไถลข้าง แล้ว<b>ปล่อย</b> = ได้เทอร์โบ 🔥 (ทำ 2 ครั้ง)',
+      touch: 'ตอนเลี้ยว กดปุ่ม <b>ดริฟต์</b> ค้างให้บอร์ดไถลข้าง แล้ว<b>ปล่อย</b> = ได้เทอร์โบ 🔥 (ทำ 2 ครั้ง)' },
+    // Lv.3 counts however it was reached (a boost pad also jumps straight to Lv.3)
+    { title: 'BOOSTER 3 จังหวะ', need: 1, check: p => (p.stage >= 3 ? 1 : 0), enter: p => { p.gauge = 100; },
+      keys: 'เกจ BOOSTER เต็มแล้ว! กด <b>Shift</b> ครั้งเดียว แล้วรอแรงขึ้นเอง Lv.1 → Lv.2 → <b>Lv.3</b>',
+      touch: 'เกจ BOOSTER เต็มแล้ว! กดปุ่ม <b>BOOST</b> ครั้งเดียว แล้วรอแรงขึ้นเอง Lv.1 → Lv.2 → <b>Lv.3</b>' },
+    { title: 'ไอเท็ม', need: 1, count: 'items',
+      keys: 'วิ่งชน<b>กล่องไอเท็ม</b> 🎁 บนถนน แล้วกด <b>E</b> เพื่อใช้ (จรวด ระเบิด โล่ ...)',
+      touch: 'วิ่งชน<b>กล่องไอเท็ม</b> 🎁 บนถนน แล้วกดปุ่ม <b>ไอเทม</b> เพื่อใช้ (จรวด ระเบิด โล่ ...)' },
+    { title: '★ ท่าไม้ตาย', need: 1, check: p => (p.stage === 4 ? 1 : 0), enter: p => { p.gauge = 100; p.ult = 100; }, skip: p => !p.def.ult,
+      keys: 'เกจ BOOSTER และเกจ ★ เต็มทั้งคู่ → กด <b>Shift</b> ผ่าน Lv.3 ไปให้ได้ จะปล่อย <b>{ult}</b>!',
+      touch: 'เกจ BOOSTER และเกจ ★ เต็มทั้งคู่ → กดปุ่ม <b>BOOST</b> ผ่าน Lv.3 ไปให้ได้ จะปล่อย <b>{ult}</b>!' },
+  ];
+  const tut = { i: -1, prog: 0, base: 0, okT: 0 };
+  function tutorialStart() {
+    metric('tut_start');
+    tut.i = -1;
+    $('tut-done').classList.add('hidden');
+    $('tut').classList.remove('hidden');
+    tutNext();
+  }
+  function tutNext() {
+    const p = race.player;
+    do tut.i++; while (tut.i < TUT.length && TUT[tut.i].skip && TUT[tut.i].skip(p));
+    if (tut.i >= TUT.length) { tutFinish(); return; }
+    const s = TUT[tut.i];
+    tut.prog = 0; tut.okT = 0; tut.base = s.count ? race.stats[s.count] || 0 : 0;
+    if (s.enter) s.enter(p);
+    const ult = p.def.ult && ULTS[p.def.ult] ? ULTS[p.def.ult].name : '';
+    $('tut').classList.remove('ok');
+    $('tut-step').textContent = `${tut.i + 1}/${TUT.length}`;
+    $('tut-title').textContent = s.title;
+    $('tut-text').innerHTML = (vin.touch ? s.touch : s.keys).replace('{ult}', esc(ult));
+    $('tut-bar').style.width = '0%';
+  }
+  function updateTutorial(dt) {
+    if (tut.i < 0 || tut.i >= TUT.length || race.phase === 'countdown') return;
+    const s = TUT[tut.i], p = race.player;
+    if (tut.okT > 0) { tut.okT -= dt; if (tut.okT <= 0) tutNext(); return; }
+    if (s.count) tut.prog = (race.stats[s.count] || 0) - tut.base;
+    else tut.prog += s.check(p, dt);
+    if (s.enter && p.stage === 0 && p.gauge < 100) s.enter(p);   // used it up without finishing the step: try again
+    $('tut-bar').style.width = Math.min(100, (tut.prog / s.need) * 100) + '%';
+    if (tut.prog >= s.need) {
+      tut.okT = 1.4;
+      $('tut').classList.add('ok');
+      $('tut-text').innerHTML = '✅ เยี่ยมมาก!';
+      audio.sfx('lap');
+    }
+  }
+  function tutFinish() {
+    $('tut').classList.add('hidden');
+    $('tut-done').classList.remove('hidden');
+    store.set(TUT_KEY, '1');
+    markTutorialButton();
+    metric('tut_done');
+  }
+  // new players see the tutorial button pulse until they have finished it once
+  function markTutorialButton() { $('btn-tutorial').classList.toggle('new', store.get(TUT_KEY) !== '1'); }
+  markTutorialButton();
+  $('btn-tutorial').addEventListener('click', () => { audio.init(); leaveOnline(); state.mode = 'solo'; startRace(null, { tutorial: true }); });
+  $('tut-skip').addEventListener('click', () => { if (race && race.tutorial && tut.okT <= 0) { audio.sfx('select'); tutNext(); } });
+  $('tut-race').addEventListener('click', () => { state.mode = 'solo'; goScreen('track'); });
+  $('tut-menu').addEventListener('click', () => goScreen('title'));
+
+  // ---------------- showcase: a scripted gameplay reel for recording a trailer (open the game with ?showcase) ----------------
+  // The player's racer drives itself (race.autopilot), captions explain each part, and the AI Track Designer makes a
+  // real track from a typed prompt. Record the window with OBS; nothing here is reachable without the URL flag.
+  if (/[?&]showcase\b/.test(location.search)) {
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const css = 'position:fixed;z-index:50;pointer-events:none;font-family:Kanit,Tahoma,sans-serif;color:#F4F1FF;';
+    const cap = document.createElement('div');   // caption, bottom left
+    cap.style.cssText = css + 'left:4vw;bottom:9vh;max-width:70vw;padding:14px 26px;border-radius:16px;background:rgba(14,10,42,0.78);' +
+      'border-left:6px solid #FF3AD0;font-size:clamp(22px,2.6vw,46px);font-weight:600;opacity:0;transition:opacity .35s, transform .35s;transform:translateY(12px);';
+    const card = document.createElement('div');  // full-screen title / end card
+    card.style.cssText = css + 'inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vh;text-align:center;' +
+      'background:radial-gradient(circle at 50% 45%, rgba(58,15,90,0.82), rgba(10,4,32,0.95));opacity:0;transition:opacity .6s;';
+    const start = document.createElement('button');
+    start.textContent = '▶ เริ่มโชว์ (เริ่มอัดหน้าจอก่อนกด)';
+    start.style.cssText = 'position:fixed;z-index:60;left:50%;top:50%;transform:translate(-50%,-50%);font:600 28px Kanit,sans-serif;padding:18px 36px;border-radius:999px;border:0;background:#FFD23A;color:#10081e;cursor:pointer;';
+    document.body.append(cap, card, start);
+    const say = async (text, ms) => { cap.innerHTML = text; cap.style.opacity = 1; cap.style.transform = 'none'; if (ms) { await sleep(ms); hide(); } };
+    const hide = () => { cap.style.opacity = 0; cap.style.transform = 'translateY(12px)'; };
+    const showCard = html => { card.innerHTML = html; card.style.opacity = 1; };
+    const logo = sub => `<div style="font-family:Orbitron,sans-serif;font-weight:900;font-style:italic;font-size:clamp(48px,8vw,140px);line-height:1;letter-spacing:2px">POWER <span style="color:#FF3AD0">BOOSTER</span> GP</div>` +
+      `<div style="font-size:clamp(20px,2.4vw,40px);font-weight:600">${sub}</div>`;
+    const ultName = c => (c.ult && ULTS[c.ult] ? ULTS[c.ult].name : '');
+    // a solo race with racer i on track t: the player's racer drives itself; quick skips the countdown
+    const race1 = async (i, t, quick) => {
+      state.charIdx = i; state.trackIdx = t; state.diff = 2; state.items = true; state.mode = 'solo';
+      startRace();
+      race.autopilot = true;
+      if (quick) race.cd = 1.02;
+    };
+    const ultNow = () => { const p = race.player; p.stage = 0; p.ult = 100; p.gauge = 100; p.startUltimate(); };
+
+    start.addEventListener('click', async () => {
+      start.remove(); audio.init(); document.body.style.cursor = 'none';
+      for (const c of PB.CHARACTERS) ultArt(c);   // every cut-in ready
+      // 1. title
+      goScreen('title');
+      showCard(logo('เกมแข่งเจ็ทเซิร์ฟนีออน ที่ AI ออกแบบสนามให้') + '<div style="font-size:clamp(16px,1.6vw,28px);opacity:.8">AI Game Accelerator 2026 • ทีม Mercurialz</div>');
+      await sleep(4500); card.style.opacity = 0; await sleep(600);
+      // 2. a full race start on Neon Highway: countdown, the field, drifting and boosting, an ultimate
+      await race1(0, 1, false);
+      await sleep(2500); say('แข่งเจ็ทเซิร์ฟ 8 คน 3 รอบ • เล่นบนเว็บและมือถือ');
+      await sleep(5000); say('ดริฟต์รับเทอร์โบ • BOOSTER 3 จังหวะ • ไอเท็มโจมตีคู่แข่ง');
+      await sleep(6000); say(`★ ท่าไม้ตาย Lv.4 • ${esc(PB.CHARACTERS[0].name)} — ${esc(ultName(PB.CHARACTERS[0]))}`); ultNow();
+      await sleep(5000); hide();
+      // 3. every racer's ultimate, each on another track
+      say('★ 8 ตัวละคร 8 ท่าไม้ตาย');
+      await sleep(1500);
+      for (let i = 1; i < PB.CHARACTERS.length; i++) {
+        const c = PB.CHARACTERS[i];
+        await race1(i, i % BUILTIN_TRACKS, true);
+        say(`★ ${esc(c.name)} — ${esc(ultName(c))}`);
+        await sleep(1600); ultNow(); await sleep(ULT_CUTIN ? 3200 : 2600);   // with the cut-in on, its 2.6 s ends before the next racer
+      }
+      hide();
+      // 4. the AI Track Designer: type a wish, Claude designs the track, race on it
+      goScreen('track');
+      say('✨ AI Track Designer: พิมพ์บอกสนามที่อยากได้');
+      await sleep(1500); openAiDesigner(); await sleep(800);
+      const wish = 'ด่านภูเขาไฟ โค้งหักศอกเยอะ มีกระโดดข้ามลาวา 3 จุด', box = $('ai-prompt');
+      box.value = '';
+      for (const ch of wish) { box.value += ch; await sleep(55); }
+      await sleep(700);
+      $('ai-go').click();
+      say('Claude ออกแบบเส้นทาง ความสูง จุดกระโดด และธีม • เซิร์ฟเวอร์ตรวจทุกแบบก่อนใช้');
+      const t0 = Date.now();
+      while (!$('ai-track').classList.contains('hidden') && Date.now() - t0 < 120000) await sleep(250);
+      const made = $('ai-track').classList.contains('hidden') && PB.TRACKS[state.trackIdx] && PB.TRACKS[state.trackIdx].ai;
+      say(made ? `ได้สนามใหม่ “${esc(PB.TRACKS[state.trackIdx].name)}” ใน ${Math.round((Date.now() - t0) / 1000)} วินาที` : 'ใช้สนามที่ AI ออกแบบไว้ก่อนหน้า');
+      if (!made) { $('ai-track').classList.add('hidden'); if (aiTracks.length) state.trackIdx = BUILTIN_TRACKS; }
+      await sleep(3000);
+      if (PB.TRACKS[state.trackIdx] && PB.TRACKS[state.trackIdx].ai) {
+        await race1(1, state.trackIdx, false);
+        await sleep(2000); say('สนามจาก AI ลงแข่งได้ทันที • สร้างได้ไม่จำกัด');
+        await sleep(9000); ultNow(); await sleep(4000); hide();
+      }
+      // 5. end card
+      showCard(logo('พิมพ์สนามที่อยากแข่ง แล้วให้ AI สร้างให้') +
+        '<div style="font-size:clamp(20px,2.2vw,38px);color:#22E6FF;font-weight:600">power-booster-gp.onrender.com</div>' +
+        '<div style="font-size:clamp(16px,1.6vw,28px);opacity:.8">ทีม Mercurialz • AI Game Accelerator 2026</div>');
+      await sleep(6000);
+      document.body.style.cursor = '';
+    });
+  }
   // ---------------- Boss Stage: escape the giant electric arowana ----------------
   // You auto-run along the road and only dodge left/right; the camera looks back at the chase.
   // Bubbles slow you down (and let it gain on you); touching an electric baby fish, or getting caught, is Game Over.
@@ -2661,9 +3079,15 @@
     $('res-title').textContent = won ? '🏁 หนีรอดสำเร็จ!' : '💀 GAME OVER';
     $('res-body').innerHTML = `<tr class="me"><td>${won ? '🏁' : '💀'}</td><td>${esc(p.name)} (คุณ)</td>` +
       `<td>${won ? fmtTime(p.finishTime) : `ไปได้ ${Math.round(frac * 100)}%`}</td></tr>`;
-    if (won) {
-      const coins = PB.shop.reward(1, state.diff, false);
+    if (won && !PB.shop.signedIn) {
+      const coins = PB.shop.guestReward(1, state.diff, false);
       $('res-coins').innerHTML = `ได้รับ <b>🪙 +${coins}</b> <span>รวม 🪙 ${PB.shop.coins.toLocaleString()}</span>`;
+    } else if (won) {
+      $('res-coins').innerHTML = '<span>กำลังบันทึกรางวัล...</span>';
+      const r = race;
+      PB.econ.soloRace({ place: 1, diff: state.diff, boss: true })
+        .then(rw => { if (race === r) $('res-coins').innerHTML = `ได้รับ <b>🪙 +${rw.coins}</b> <span>รวม 🪙 ${PB.shop.coins.toLocaleString()}</span>`; })
+        .catch(e => { if (race === r) $('res-coins').innerHTML = `<span>${e.status === 429 ? 'เล่นเร็วเกินไป รอบนี้ไม่ได้รับรางวัล' : 'บันทึกรางวัลไม่สำเร็จ'}</span>`; });
     } else {
       $('res-coins').innerHTML = `<span>${B.over === 'fish' ? 'โดนลูกปลาไฟฟ้าช็อต' : 'ปลาตะพัดยักษ์ไล่ทัน'} — หลบให้ดีแล้วลองใหม่!</span>`;
     }
@@ -2678,6 +3102,22 @@
 
   // ---------------- HUD ----------------
   const hudCache = {};
+  // Ultimate cut-ins: each character has its own <img> in #ult-arts, made once with that character's picture.
+  // Nothing is ever swapped, so a cut-in can only show its own character.
+  // Off for now: the artwork pulled the eye away from the racer being played. Set true to bring it back.
+  const ULT_CUTIN = false;
+  const ultArts = {};
+  function ultArt(def) {
+    if (!ULT_CUTIN || !def || !def.art) return null;
+    let img = ultArts[def.id];
+    if (!img) {
+      img = ultArts[def.id] = document.createElement('img');
+      img.className = 'ult-art'; img.alt = ''; img.dataset.id = def.id; img.src = def.art;
+      $('ult-arts').appendChild(img);
+    }
+    return img;
+  }
+  function stopUltArt() { for (const id in ultArts) ultArts[id].classList.remove('play'); }
   function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } }
   function fmtTime(t) {
     const m = Math.floor(t / 60), s = t - m * 60;
@@ -2747,6 +3187,18 @@
       tb.innerHTML = { 'full ult': 'BOOST<small>Lv.1→4 ★</small>', full: 'BOOST<small>Lv.1→3</small>', part: 'BOOST<small>Lv.1</small>', low: 'BOOST<small>ชาร์จ</small>', on: 'BOOST' }[bstate];
     }
     for (let i = 1; i <= 4; i++) panel.classList.toggle('lv' + i, p.stage === i);
+    // ultimate cut-in: when Lv.4 starts, the racer's artwork (def.art) plays once: in from the right, hold, out to the right
+    const artId = ULT_CUTIN && p.stage === 4 && p.def.art ? p.def.id : null;
+    if (artId !== hudCache.artId) {
+      hudCache.artId = artId;
+      stopUltArt();   // another racer's cut-in never stays up
+      if (artId) {
+        const art = ultArt(p.def);
+        // start once the picture is in, and only if this racer's ultimate is still the one showing
+        const play = () => { if (hudCache.artId !== artId) return; art.classList.remove('play'); void art.offsetWidth; art.classList.add('play'); };
+        if (art.complete && art.naturalWidth) play(); else art.addEventListener('load', play, { once: true });
+      }
+    }
     // ultimate meter (only for characters that have a Lv.4)
     const ult = p.def.ult && ULTS[p.def.ult];
     panel.classList.toggle('has-ult', !!ult);
@@ -2954,6 +3406,7 @@
     for (const r of race.racers) r.update(dt, race.track, canControl);
     sortedRacers().forEach((r, i) => { r.place = i + 1; });
     if (race.bossMode) updateBoss(dt);
+    if (race.tutorial) updateTutorial(dt);
     updateWorldObjects(dt);
     race.particles.update(dt);
 
@@ -2994,6 +3447,7 @@
     try {
       portraits = PB.renderPortraits();
     } catch (e) { console.warn('portrait render failed', e); }
+    await artPortraits();
     buildCharGrid();
     buildTrackGrid();
     setMenuModel(PB.shop.dress(PB.CHARACTERS[0], PB.shop.skin));
