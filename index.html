@@ -34,7 +34,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <title>Power Booster GP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&family=Orbitron:wght@600;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&family=Orbitron:wght@600;900&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -61,8 +61,7 @@
   <nav class="t-menu">
     <div class="t-label">เลือกโหมด</div>
     <button class="btn big tut-btn" id="btn-tutorial">🎓 บทสอนมือใหม่ <small>1 นาที</small></button>
-    <button class="btn big" id="btn-start">▶ เล่นคนเดียว</button>
-    <button class="btn big alt" id="btn-online">🌐 เล่นออนไลน์</button>
+    <button class="btn big lobby-btn" id="btn-lobby">🏁 เข้าล็อบบี้</button>
     <button class="btn big rank" id="btn-ranked">🏆 Ranked</button>
     <button class="btn big boss" id="btn-boss">🐟 ด่านบอส</button>
     <button id="offer-banner" class="offer-banner hidden">🎁 <b>STARTER PACK</b> <span>สกินตำนาน เอซ + 🪙 1,000</span>
@@ -71,6 +70,7 @@
 
   <!-- extras live behind two small buttons -->
   <div class="t-corner">
+    <button class="btn ghost t-icon hidden" id="btn-account">👤 Guest</button>
     <button class="btn ghost t-icon" id="btn-howto" data-pop="pop-howto">❓ วิธีเล่น</button>
     <button class="btn ghost t-icon" id="btn-settings" data-pop="pop-settings">⚙ ตั้งค่า</button>
   </div>
@@ -259,12 +259,14 @@
         <button class="btn ghost" id="rk-char">ตัวละคร: <b id="rk-charname"></b></button>
         <button class="btn big" id="rk-find">หาแมตช์ 🏁</button>
       </div>
+      <label class="rk-consent"><input type="checkbox" id="rk-share"> ยอมให้เกมใช้ชื่อในตารางอันดับนี้ในโพสต์ประกาศอันดับบนโซเชียลมีเดียของเกม (ถ้าไม่ติ๊ก จะแสดงเป็น "ผู้เล่นอันดับ N") เปลี่ยนใจได้ทุกเมื่อ มีผลตั้งแต่การแข่งรอบถัดไป</label>
       <div id="rk-queue" class="rk-queue hidden"><span class="spin"></span><span id="rk-qtext"></span><button class="chip" id="rk-cancel">ยกเลิก</button></div>
     </div>
     <div id="rk-msg" class="msg"></div>
     <h3>ตารางอันดับ</h3>
     <div class="rk-board-wrap"><table class="res-table rk-table"><tbody id="rk-board"></tbody></table></div>
     <div class="rk-rules">ได้แต้มจากอันดับเทียบกับผู้เล่นจริงเท่านั้น (บอทไม่นับ) • ระดับบรอนซ์ไม่เสียแต้ม • ออกกลางคันนับเป็นอันดับสุดท้าย</div>
+    <details class="rk-howto"><summary>📜 กติกา Ranked ทั้งหมด</summary><div id="rk-howto"></div></details>
     <div class="row"><button class="btn ghost" data-go="title">◀ กลับ</button></div>
   </div>
 </section>
@@ -315,20 +317,85 @@
   </div>
 </section>
 
-<!-- ===== Online: connect ===== -->
+<!-- ===== Welcome: sign in (progress saved in the account) or play as a guest (js/game.js) ===== -->
+<section id="scr-welcome" class="screen dim">
+  <div class="panel center-panel small wide welcome-panel">
+    <h2>ยินดีต้อนรับสู่ Power Booster GP! 🏄</h2>
+    <div id="wl-reason" class="wl-reason hidden"></div>
+    <div id="wl-signin" class="wl-opt">
+      <h3>📧 เข้าสู่ระบบ</h3>
+      <p>เก็บเหรียญ สกิน Season Pass และแต้ม Ranked ไว้ในบัญชี เปลี่ยนเครื่องก็ไม่หาย • เติม Gems และซื้อของได้</p>
+      <div class="wl-row">
+        <input id="wl-email" type="email" autocomplete="email" placeholder="you@example.com">
+        <button class="btn" id="wl-send">ส่งลิงก์เข้าสู่ระบบ</button>
+      </div>
+    </div>
+    <div id="wl-account" class="wl-opt hidden">
+      <h3>✔ เข้าสู่ระบบอยู่</h3>
+      <p>บัญชี: <b id="wl-user"></b> • ความคืบหน้าบันทึกในบัญชีแล้ว</p>
+      <button class="chip" id="wl-logout">ออกจากระบบ</button>
+    </div>
+    <div id="wl-guest-box">
+      <div class="or">— หรือ —</div>
+      <button class="btn big alt" id="wl-guest">🎮 เล่นแบบ Guest</button>
+      <p class="wl-note">เล่นได้ทันทีไม่ต้องสมัคร • เหรียญและ Pass เก็บไว้ในเครื่องนี้เท่านั้น (ย้ายเข้าบัญชีได้ภายหลัง) • 🔒 เติมเงินและซื้อของไม่ได้</p>
+    </div>
+    <div id="wl-msg" class="msg" aria-live="polite"></div>
+    <div class="row"><button class="btn ghost hidden" id="wl-profile">✏️ แก้ไขชื่อ/ประเทศ</button><button class="btn ghost hidden" id="wl-back">◀ กลับ</button></div>
+  </div>
+</section>
+
+<!-- ===== New player: pick male/female and a racer, name them, choose a country, then the tutorial (js/game.js) ===== -->
+<section id="scr-onboard" class="screen dim">
+  <div class="panel center-panel wide onboard-panel">
+    <div id="ob-step1">
+      <h2>สร้างตัวละครของคุณ <small class="ob-step">1/2</small></h2>
+      <div class="ob-gender">
+        <button class="btn big alt" data-gender="m">👦 ชาย</button>
+        <button class="btn big" data-gender="f">👧 หญิง</button>
+      </div>
+      <div id="ob-chars" class="ob-chars"></div>
+      <div class="row"><button class="btn" id="ob-next" disabled>ต่อไป ▶</button></div>
+    </div>
+    <div id="ob-step2" class="hidden">
+      <h2 id="ob-title2">ตั้งชื่อตัวละคร <small class="ob-step">2/2</small></h2>
+      <div class="ob-who"><img id="ob-face" alt=""><div><b id="ob-charname"></b><small id="ob-chartitle"></small></div></div>
+      <label class="field">ชื่อตัวละคร (แสดงในตารางอันดับ)<input id="ob-name" maxlength="14" placeholder="2-14 ตัวอักษร" autocomplete="nickname"></label>
+      <label class="field">ประเทศ (ธงชาติต่อท้ายชื่อในตารางอันดับ)<select id="ob-country"></select></label>
+      <div id="ob-msg" class="msg" aria-live="polite"></div>
+      <div class="ob-actions" id="ob-new">
+        <button class="btn big tut-btn" id="ob-tut">🎓 เริ่มบทสอน <small id="ob-reward"></small></button>
+        <button class="btn ghost" id="ob-skip">ข้ามบทสอน (ไม่ได้รับรางวัล)</button>
+      </div>
+      <div class="row" id="ob-edit">
+        <button class="btn ghost" id="ob-back">◀ กลับ</button>
+        <button class="btn" id="ob-save">บันทึก</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Lobby: the room list, create a room (with bots / wait for friends), join by code ===== -->
 <section id="scr-online" class="screen dim">
-  <div class="panel center-panel small wide">
-    <h2>เล่นออนไลน์</h2>
+  <div class="panel center-panel wide rooms-panel">
+    <h2>🏁 ล็อบบี้</h2>
     <label class="field">ชื่อผู้เล่น<input id="on-name" maxlength="14" placeholder="ชื่อของคุณ"></label>
-    <label class="field">เซิร์ฟเวอร์<input id="on-server" placeholder="localhost:3000"></label>
-    <button class="btn" id="btn-create">สร้างห้องใหม่</button>
-    <div class="or">— หรือเข้าห้องเพื่อน —</div>
+    <div class="create-row">
+      <button class="btn big" id="btn-create-bots">🤖 เล่นกับบอท<small>เริ่มได้ทันที</small></button>
+      <button class="btn big alt" id="btn-create">👥 สร้างห้องรอเพื่อน<small>ใครก็เข้ามาได้</small></button>
+    </div>
+    <div class="rooms-head"><span>ห้องที่เปิดอยู่</span><button class="chip" id="btn-rooms-refresh">↻ รีเฟรช</button></div>
+    <ul id="room-list" class="room-list"><li class="empty">กำลังโหลด...</li></ul>
     <div class="join-row">
       <input id="on-code" maxlength="4" placeholder="รหัสห้อง">
       <button class="btn" id="btn-join">เข้าห้อง</button>
     </div>
     <div id="on-msg" class="msg"></div>
-    <div class="row"><button class="btn ghost" data-go="char">◀ กลับ</button></div>
+    <button class="btn ghost small hidden" id="btn-offline">▶ เล่นคนเดียวแบบออฟไลน์</button>
+    <details class="on-adv"><summary>ขั้นสูง</summary>
+      <label class="field">เซิร์ฟเวอร์<input id="on-server" placeholder="localhost:3000"></label>
+    </details>
+    <div class="row"><button class="btn ghost" data-go="title">◀ กลับ</button></div>
   </div>
 </section>
 
@@ -336,7 +403,7 @@
 <section id="scr-lobby" class="screen dim">
   <div class="panel center-panel">
     <h2>ห้อง <span id="lb-code" class="room-code"></span></h2>
-    <div class="lb-hint">ส่งรหัสห้องนี้ให้เพื่อน แล้วให้เปิด <b id="lb-url"></b> → เล่นออนไลน์ → เข้าห้อง</div>
+    <div class="lb-hint">ส่งรหัสห้องนี้ให้เพื่อน แล้วให้เปิด <b id="lb-url"></b> → เข้าล็อบบี้ → เข้าห้อง</div>
     <div class="invite-row">
       <button class="btn gold small" id="lb-share">📤 ส่งลิงก์ชวนเพื่อน</button>
       <button class="btn small line" id="lb-line">แชร์ทาง LINE</button>
@@ -400,6 +467,7 @@
   </div>
   <div id="tut-done" class="tut-done hidden">
     <h3>🎉 เก่งมาก! พร้อมแข่งจริงแล้ว</h3>
+    <div id="tut-reward" class="tut-reward hidden"></div>
     <p>เร่ง • เลี้ยว • ดริฟต์รับเทอร์โบ • Booster 3 จังหวะ • ไอเท็ม • ท่าไม้ตาย<br>เก็บไอเท็มโจมตีคู่แข่ง แล้วเข้าเส้นชัยเป็นที่ 1 ใน 3 รอบ!</p>
     <div class="row">
       <button class="btn ghost" id="tut-menu">กลับเมนู</button>
@@ -474,6 +542,7 @@
 <script src="js/account.js"></script>
 <script src="js/pay.js"></script>
 <script src="js/econ.js"></script>
+<script src="js/profile.js"></script>
 <script src="js/tracks.js"></script>
 <script src="js/track.js"></script>
 <script src="js/game.js"></script>

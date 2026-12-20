@@ -71,6 +71,8 @@
     { id: 'air', stat: 'air', target: 5, xp: 150, coins: 50, text: 'ลอยตัวจากแท่นกระโดดแล้วได้บูสต์ตอนลงพื้น 5 ครั้ง' },
     { id: 'boxes', stat: 'boxes', target: 15, xp: 150, coins: 50, text: 'เก็บกล่องไอเทม 15 กล่อง' },
     { id: 'online', stat: 'online', target: 1, xp: 250, coins: 80, text: 'แข่งออนไลน์กับเพื่อน 1 รอบ' },
+    // the daily Boss Stage mission: one of every day's three (R.pickMissions), counted by R.passRecordBoss
+    { id: 'boss', stat: 'boss', target: 1, xp: 250, coins: 80, text: 'ชนะด่านบอส 🐟 1 ครั้ง', daily: true },
   ];
   // the most of each race stat one 3-lap race can plausibly give; anything above is cut down to this
   const STAT_MAX = { maxboost: 10, items: 25, drift: 45, air: 25, boxes: 30 };
@@ -96,11 +98,11 @@
   const TH = 7 * 3600e3;
   R.dayKey = (now = Date.now()) => new Date(now + TH).toISOString().slice(0, 10);
   R.hoursToNextDay = (now = Date.now()) => Math.ceil((86400e3 - ((now + TH) % 86400e3)) / 3600e3);
-  // the same three missions for everyone on a given day
+  // the same three missions for everyone on a given day: the Boss Stage mission every day, plus two from the rest
   R.pickMissions = day => {
     let h = 2166136261;
     for (const c of day) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-    const pool = R.MISSIONS.slice(), out = [];
+    const pool = R.MISSIONS.filter(m => !m.daily), out = R.MISSIONS.filter(m => m.daily).map(m => m.id);
     while (out.length < 3) { h = Math.imul(h ^ (h >>> 13), 1274126177); out.push(pool.splice((h >>> 0) % pool.length, 1)[0].id); }
     return out.map(id => ({ id, prog: 0, done: false }));
   };
@@ -129,7 +131,16 @@
     R.passRefreshDay(p, now);
     const tierBefore = R.tierOf(p.xp);
     const all = Object.assign(R.cleanStats(stats), { races: 1, top3: place <= 3 ? 1 : 0, wins: place === 1 ? 1 : 0, online: online ? 1 : 0 });
-    let xp = Math.round(XP_PLACE[placeIdx(place)] * (online ? ONLINE_MUL : 1)), coins = 0;
+    return missionProgress(p, all, Math.round(XP_PLACE[placeIdx(place)] * (online ? ONLINE_MUL : 1)), tierBefore);
+  };
+  // the Boss Stage won: it counts for the Boss mission only (no race XP, the stage pays its own coins)
+  R.passRecordBoss = (p, now) => {
+    R.passRefreshDay(p, now);
+    return missionProgress(p, { boss: 1 }, 0, R.tierOf(p.xp));
+  };
+  // missions moved on by `all` (stat -> amount), plus `xp` earned anyway; changes p
+  function missionProgress(p, all, xp, tierBefore) {
+    let coins = 0;
     const completed = [];
     for (const m of p.missions) {
       if (m.done) continue;
@@ -140,7 +151,7 @@
     if (!p.bonus && p.missions.every(m => m.done)) { p.bonus = true; xp += R.ALL_DONE.xp; coins += R.ALL_DONE.coins; completed.push('ทำภารกิจครบทั้ง 3 ข้อ'); }
     p.xp = Math.min(R.MAX_XP, p.xp + xp);
     return { xp, coins, completed, tierBefore, tierAfter: R.tierOf(p.xp) };
-  };
+  }
   R.passClaimable = (p, tier, premium) => tier >= 1 && tier <= R.tierOf(p.xp) && !!R.tierReward(tier, premium) &&
     !(premium ? p.prem : p.free).includes(tier) && (!premium || p.premium);
   // marks a tier claimed and returns its reward ({ coins } or { skin }), or null; the caller hands the reward out
@@ -150,6 +161,26 @@
     return R.tierReward(tier, premium);
   };
   R.passPending = p => { let n = 0; for (let t = 1; t <= R.TIERS; t++) for (const pr of [false, true]) if (R.passClaimable(p, t, pr)) n++; return n; };
+
+  // ---------- player profile (set up when a new player starts: js/game.js onboarding, profile.js on the server) ----------
+  // finishing the whole tutorial without skipping a step pays this once per account (or once per browser as a guest)
+  R.TUTORIAL_REWARD = { coins: 300, xp: 150 };
+  // the countries a player can pick; the flag follows their name in the Ranked leaderboard
+  R.COUNTRIES = [
+    ['TH', 'ไทย'], ['LA', 'ลาว'], ['KH', 'กัมพูชา'], ['MM', 'เมียนมา'], ['VN', 'เวียดนาม'], ['MY', 'มาเลเซีย'], ['SG', 'สิงคโปร์'],
+    ['ID', 'อินโดนีเซีย'], ['PH', 'ฟิลิปปินส์'], ['BN', 'บรูไน'], ['JP', 'ญี่ปุ่น'], ['KR', 'เกาหลีใต้'], ['CN', 'จีน'], ['TW', 'ไต้หวัน'],
+    ['HK', 'ฮ่องกง'], ['IN', 'อินเดีย'], ['AU', 'ออสเตรเลีย'], ['NZ', 'นิวซีแลนด์'], ['US', 'สหรัฐอเมริกา'], ['CA', 'แคนาดา'],
+    ['GB', 'สหราชอาณาจักร'], ['DE', 'เยอรมนี'], ['FR', 'ฝรั่งเศส'], ['BR', 'บราซิล'], ['OTHER', 'อื่นๆ'],
+  ];
+  R.country = c => (R.COUNTRIES.some(x => x[0] === c) ? c : null);
+  // a country code as a flag emoji (🇹🇭); 'OTHER' and unknown codes show a white flag
+  R.flag = c => (R.country(c) && c !== 'OTHER' ? String.fromCodePoint(...[...c].map(ch => 0x1f1e6 + ch.charCodeAt(0) - 65)) : '🏳️');
+  R.GENDERS = ['m', 'f'];
+  // a racer's name: 2-14 characters, no markup characters, no leading/trailing spaces; null if it can't be used
+  R.cleanProfileName = n => {
+    const s = String(n == null ? '' : n).replace(/[<>&"'`\u0000-\u001f\u200b-\u200f\u2028-\u202e]/g, '').replace(/\s+/g, ' ').trim();
+    return [...s].length >= 2 && [...s].length <= 14 ? s : null;
+  };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = R;
   else (root.PB = root.PB || {}).RULES = R;

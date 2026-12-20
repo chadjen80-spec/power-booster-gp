@@ -31,6 +31,9 @@ create table if not exists public.ranked (
   primary key (user_id, season)
 );
 create index if not exists ranked_leaderboard on public.ranked (season, rp desc);
+-- the player agreed that the game may show their leaderboard name in its social media posts (ranked-weekly etc.);
+-- off unless they tick the box on the Ranked screen, updated with every race they play
+alter table public.ranked add column if not exists share_post boolean not null default false;
 
 -- every ranked race result, for checking disputes and cheating reports
 create table if not exists public.ranked_results (
@@ -142,3 +145,20 @@ create table if not exists public.events (
 );
 create index if not exists events_ts on public.events (ts);
 alter table public.events enable row level security;
+
+-- player profiles (profile.js): the racer name, male/female pick and country set up when a new player starts.
+-- The Ranked leaderboard shows this name with the country's flag; tutorial_rewarded: the tutorial reward was paid (once).
+-- Written only by the game server; a player may read their own row.
+create table if not exists public.profiles (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  name text not null check (char_length(name) between 2 and 14),
+  gender text not null check (gender in ('m', 'f')),
+  country text not null,
+  char text,
+  tutorial_rewarded boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.profiles enable row level security;
+drop policy if exists "read own profile" on public.profiles;
+create policy "read own profile" on public.profiles for select using (auth.uid() = user_id);

@@ -176,6 +176,7 @@
   function setMenuModel(def) {
     if (menu.model) { menu.scene.remove(menu.model.root); PB.disposeTree(menu.model.root); }
     menu.model = PB.buildRacerModel(def);
+    menu.poseStart = menu.t;
     menu.model.rainbow = !!def.rainbow;
     menu.scene.add(menu.model.root);
   }
@@ -189,6 +190,8 @@
     if (id) $(id).classList.add('show');
   }
   function goScreen(name) {
+    // a guest can't reach the top-up or Starter Pack screens: they are asked to sign in instead
+    if ((name === 'topup' || name === 'offer') && PB.account.isGuest()) { askSignIn(name === 'topup' ? 'เติม Gems' : 'ซื้อ Starter Pack'); return; }
     audio.sfx('select');
     if (name !== 'ranked' && rk.queued) leaveQueue();   // leaving the Ranked screen gives up the queue spot
     state.screen = name;
@@ -198,17 +201,19 @@
     if (name === 'shop' || name === 'pass' || name === 'offer') metric('screen', { s: name });
     if (name === 'shop') { endRace(); show('scr-shop'); openShop(); }
     if (name === 'pass') { endRace(); show('scr-pass'); openPass(); }
+    if (name === 'welcome') { endRace(); show('scr-welcome'); renderWelcome(); }
+    if (name === 'onboard') { endRace(); show('scr-onboard'); renderOnboard(); }
     if (name === 'offer') { endRace(); show('scr-offer'); $('offer-msg').textContent = ''; renderOffer(); }
     if (name === 'topup') { endRace(); show('scr-topup'); $('tu-msg').textContent = ''; renderTopup(); PB.pay.syncWallet().catch(() => {}); }
     if (name === 'ranked') { endRace(); show('scr-ranked'); $('rk-msg').textContent = ''; openRanked(); }
-    if (name === 'online') { endRace(); show('scr-online'); $('on-msg').textContent = ''; }
+    if (name === 'online') { endRace(); show('scr-online'); $('on-msg').textContent = ''; openRoomList(); }
     if (name === 'lobby') { endRace(); show('scr-lobby'); renderLobby(); $('on-msg').textContent = ''; }
     $('hud').classList.toggle('hidden', !!(name !== 'race'));
   }
   function leaveOnline() { if (PB.net.room) PB.net.leave(); }
   document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => goScreen(b.dataset.go)));
-  $('btn-start').addEventListener('click', () => { audio.init(); leaveOnline(); state.mode = 'solo'; goScreen('char'); });
-  $('btn-online').addEventListener('click', () => { audio.init(); state.mode = 'online'; goScreen('char'); });
+  // one way in for racing against others: the lobby (room list, rooms with bots, rooms that wait for friends)
+  $('btn-lobby').addEventListener('click', () => { audio.init(); leaveOnline(); state.mode = 'online'; goScreen('online'); });
   $('btn-boss').addEventListener('click', () => { audio.init(); leaveOnline(); state.mode = 'boss'; goScreen('char'); });
   $('btn-char-ok').addEventListener('click', () => {
     if (state.mode === 'solo') { goScreen('track'); return; }
@@ -258,15 +263,61 @@
   const defaultServer = PB.isApp ? (PB.CONFIG.server || '') : location.protocol.startsWith('http') ? location.host : 'localhost:3000';
   $('on-server').value = store.get('pb-server') || defaultServer;
   $('on-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase(); });
+  // shown when connecting takes more than a few seconds: a free-plan server that was asleep needs up to a minute
+  const WAKING = 'กำลังปลุกเซิร์ฟเวอร์... อาจใช้เวลาถึง 1 นาที';
   async function connectAnd(msg) {
     const name = $('on-name').value.trim() || 'Player', server = $('on-server').value.trim();
     store.set('pb-name', name); store.set('pb-server', server);
     $('on-msg').textContent = 'กำลังเชื่อมต่อ...';
-    try { await PB.net.connect(server); }
+    try { await PB.net.connect(server, () => { $('on-msg').textContent = WAKING; }); }
     catch (e) { $('on-msg').textContent = `เชื่อมต่อเซิร์ฟเวอร์ ${server} ไม่ได้ (เปิด server.js แล้วหรือยัง?)`; return; }
     PB.net.send(Object.assign({ name, char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, tune: myTune() }, msg));
   }
-  $('btn-create').addEventListener('click', () => connectAnd({ t: 'create' }));
+  $('btn-create').addEventListener('click', () => connectAnd({ t: 'create', mode: 'friends' }));
+  $('btn-create-bots').addEventListener('click', () => connectAnd({ t: 'create', mode: 'bots' }));
+  // no server to reach (offline, or the app without one): race the bots on this device instead
+  $('btn-offline').addEventListener('click', () => { leaveOnline(); state.mode = 'solo'; goScreen('char'); });
+
+  // ---------------- room list ----------------
+  // connects to the server as soon as the lobby opens, and asks for the open rooms every few seconds while it is shown
+  let roomTimer = 0, shownRooms = '';
+  async function openRoomList() {
+    clearInterval(roomTimer);
+    $('btn-offline').classList.add('hidden');
+    const server = $('on-server').value.trim();
+    if (!PB.net.connected()) {
+      $('room-list').innerHTML = '<li class="empty">กำลังเชื่อมต่อ...</li>'; shownRooms = '';
+      try { await PB.net.connect(server, () => { $('room-list').innerHTML = `<li class="empty">${WAKING}</li>`; shownRooms = ''; }); }
+      catch (e) {
+        if (state.screen !== 'online') return;
+        $('room-list').innerHTML = '<li class="empty">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้</li>'; shownRooms = '';
+        $('btn-offline').classList.remove('hidden');
+        return;
+      }
+    }
+    if (state.screen !== 'online') return;
+    PB.net.send({ t: 'list' });
+    roomTimer = setInterval(() => {
+      if (state.screen !== 'online' || !PB.net.connected()) { clearInterval(roomTimer); return; }
+      PB.net.send({ t: 'list' });
+    }, 3000);
+  }
+  $('btn-rooms-refresh').addEventListener('click', () => { if (PB.net.connected()) PB.net.send({ t: 'list' }); else openRoomList(); });
+  PB.net.on('rooms', m => {
+    if (state.screen !== 'online') return;
+    const list = m.rooms || [];
+    // only redraw when something changed, so a tap on a room's button is never lost to a redraw
+    const html = list.length ? list.map(r => {
+      const t = PB.TRACKS[r.track];
+      return `<li><div><b>ห้องของ ${esc(r.name)}</b><small>${t ? esc(t.th || t.name) : ''} • ${r.n}/8 คน${r.racing ? ' • กำลังแข่ง' : ''}</small></div>` +
+        `<button class="btn small" data-room="${esc(r.code)}"${r.racing || r.n >= 8 ? ' disabled' : ''}>เข้า</button></li>`;
+    }).join('') : '<li class="empty">ยังไม่มีห้องที่เปิดอยู่ สร้างห้องใหม่ได้เลย!</li>';
+    if (html !== shownRooms) $('room-list').innerHTML = shownRooms = html;
+  });
+  $('room-list').addEventListener('click', e => {
+    const b = e.target.closest('[data-room]');
+    if (b && !b.disabled) connectAnd({ t: 'join', code: b.dataset.room });
+  });
   $('btn-join').addEventListener('click', () => {
     const code = $('on-code').value.trim();
     if (code.length !== 4) { $('on-msg').textContent = 'ใส่รหัสห้อง 4 ตัว'; return; }
@@ -296,7 +347,7 @@
       return `<li class="${p.id === PB.net.id ? 'me' : ''}"><img src="${portraits[c.id] || ''}" alt="">` +
         `<div><div class="nm">${p.id === room.host ? '👑 ' : ''}${esc(p.name)}</div><div class="sub">${c.name}${p.tune ? ' • ⚙ ' + p.tune.speed + '/' + p.tune.accel + '/' + p.tune.handling : ''}${p.id === PB.net.id ? ' • คุณ' : ''}</div></div></li>`;
     });
-    for (let i = room.players.length; i < 8; i++) slots.push('<li class="empty">🤖 บอท AI</li>');
+    for (let i = room.players.length; i < 8; i++) slots.push(`<li class="empty">${room.mode ? 'ว่าง • รอผู้เล่น...' : '🤖 บอท AI'}</li>`);
     $('lb-players').innerHTML = slots.join('');
     $('lb-track').value = room.track; $('lb-diff').value = room.diff; $('lb-items').value = room.items === false ? '0' : '1';
     $('lb-track').disabled = $('lb-diff').disabled = $('lb-items').disabled = !host;
@@ -336,22 +387,42 @@
 
   // ---------------- Ranked ----------------
   const acc = PB.account;
-  const rk = { tiers: [], top: [], me: null, season: 1, queued: false, result: null };
+  const rk = { tiers: [], top: [], me: null, season: 1, seasonEnd: 0, rpTable: [], queued: false, result: null };
   const tierInfo = id => rk.tiers.find(t => t.id === id) || { name: '', icon: '', min: 0 };
+  // "may the game show my name in its posts": off unless the player ticks it; the server keeps the last answer
+  $('rk-share').checked = store.get('pb-share') === '1';
+  $('rk-share').addEventListener('change', () => store.set('pb-share', $('rk-share').checked ? '1' : '0'));
   async function openRanked() {
     renderRanked();
     await acc.ready;
     if (!acc.enabled) { renderRanked(); return; }
     try {
       const lb = await acc.api('/api/ranked/leaderboard');
-      Object.assign(rk, { tiers: lb.tiers, top: lb.top, season: lb.season });
+      Object.assign(rk, { tiers: lb.tiers, top: lb.top, season: lb.season, seasonEnd: lb.seasonEnd || 0, rpTable: lb.rpTable || [] });
       rk.me = acc.user ? (await acc.api('/api/ranked/me')).me : null;
+      if (rk.me && rk.me.races > 0 && store.get('pb-share') === null) $('rk-share').checked = !!rk.me.share;
     } catch (e) { $('rk-msg').textContent = 'โหลดข้อมูล Ranked ไม่สำเร็จ ลองใหม่อีกครั้ง'; }
     renderRanked();
+  }
+  // the full rules, from the numbers the server uses (ranked.js / server.js)
+  function renderRankedRules() {
+    const end = rk.seasonEnd ? new Date(rk.seasonEnd).toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'long', year: 'numeric' }) : '';
+    const rows = rk.rpTable.map(r => `<tr><td>${r.humans}</td><td>+${r.first}</td><td>${r.last}</td></tr>`).join('');
+    $('rk-howto').innerHTML = '<ul>' +
+      `<li>ซีซัน ${rk.season}${end ? ` จบวันที่ ${end} เวลา 23:59 น. (เวลาไทย) ซีซันใหม่เริ่มนับแต้มใหม่จาก 0` : ''}</li>` +
+      '<li>เข้าสู่ระบบแล้วกด หาแมตช์: เริ่มเมื่อมีผู้เล่นจริง 2 คนขึ้นไปรอครบ 20 วินาที หรือครบ 8 คน บอทเติมที่ว่าง สุ่มด่าน ไอเทมเปิดเสมอ</li>' +
+      '<li>ทุกคนใช้ค่าสถานะมาตรฐานของตัวละคร (ปรับค่าไม่ได้) สกินเปลี่ยนแค่สี ของที่ซื้อด้วยเงินจริงไม่มีผลกับความเร็ว ไอเทม หรือ Booster</li>' +
+      '<li>แข่ง 3 รอบ เซิร์ฟเวอร์ตัดสินอันดับเองจากการขับที่ตรวจแล้ว ข้อมูลผิดปกติ (เร็วเกินจริง วาร์ป รอบไม่ครบ) นับเป็นอันดับท้าย</li>' +
+      '<li>หลังคนแรกเข้าเส้นชัย คนอื่นมีเวลา 90 วินาที ไม่จบหรือออกกลางคันนับต่อท้ายตามจำนวนรอบที่ขับได้</li>' +
+      '<li>แต้มคิดจากอันดับในผู้เล่นจริงเท่านั้น ยิ่งคนเยอะยิ่งได้/เสียมาก ระดับบรอนซ์ไม่เสียแต้ม แต้มไม่ต่ำกว่า 0</li>' +
+      '</ul>' + (rows ? `<table><tr><th>ผู้เล่นจริง</th><th>ที่ 1</th><th>ที่สุดท้าย</th></tr>${rows}</table>` : '') +
+      (rk.tiers.length ? '<div>ระดับ: ' + rk.tiers.map(t => `${t.icon} ${t.name} ${t.min.toLocaleString()}`).join(' • ') + ' RP</div>' : '') +
+      '<div>เซิร์ฟเวอร์รีสตาร์ตระหว่างแข่ง (อัปเดตเกม) = รอบนั้นไม่นับแต้มของทุกคน</div>';
   }
   function renderRanked() {
     const on = acc.enabled, signed = on && !!acc.user;
     $('rk-season').textContent = `ซีซัน ${rk.season}`;
+    renderRankedRules();
     $('rk-off').classList.toggle('hidden', on);
     $('rk-off').textContent = PB.isApp ? 'Ranked เล่นได้บนเว็บไซต์ของเกม' : 'Ranked ยังไม่เปิดบนเซิร์ฟเวอร์นี้ (ต้องตั้งค่า Supabase ก่อน ดู docs/PAYMENTS.md)';
     $('rk-login').classList.toggle('hidden', !on || signed);
@@ -368,11 +439,16 @@
       $('rk-stats').textContent = `แข่ง ${rk.me.races} • ชนะ ${rk.me.wins}`;
     }
     $('rk-find').classList.toggle('hidden', rk.queued);
-    $('rk-char').disabled = $('rk-name').disabled = rk.queued;
+    // signed in with a profile on the server: the leaderboard shows the profile name (change it from 👤)
+    const profName = PB.profile.onServer && PB.profile.current;
+    if (profName) $('rk-name').value = profName.name;
+    $('rk-name').title = profName ? 'ชื่อจากโปรไฟล์ แก้ได้ที่ปุ่ม 👤 หน้าแรก' : '';
+    $('rk-char').disabled = $('rk-share').disabled = rk.queued;
+    $('rk-name').disabled = rk.queued || !!profName;
     $('rk-queue').classList.toggle('hidden', !rk.queued);
     $('rk-board').innerHTML = rk.top.length ? rk.top.map((r, i) => {
       const t = tierInfo(r.tier), me = rk.me && r.name === rk.me.name && r.rp === rk.me.rp;
-      return `<tr class="${me ? 'me' : ''}"><td>${i + 1}</td><td>${t.icon} ${esc(r.name)}</td><td>${r.wins}/${r.races}</td><td>${r.rp.toLocaleString()} RP</td></tr>`;
+      return `<tr class="${me ? 'me' : ''}"><td>${i + 1}</td><td>${t.icon} ${esc(r.name)} ${flagHtml(r.country)}</td><td>${r.wins}/${r.races}</td><td>${r.rp.toLocaleString()} RP</td></tr>`;
     }).join('') : `<tr><td colspan="4" class="rk-empty">${on ? 'ยังไม่มีใครแข่ง Ranked ซีซันนี้ เป็นคนแรกเลย!' : ''}</td></tr>`;
   }
   acc.onChange(() => { if (state.screen === 'ranked') openRanked(); });
@@ -395,12 +471,12 @@
     store.set('pb-name', name); $('on-name').value = name;
     $('rk-msg').textContent = 'กำลังเชื่อมต่อ...';
     leaveOnline();
-    try { await PB.net.connect($('on-server').value.trim() || defaultServer); }
+    try { await PB.net.connect($('on-server').value.trim() || defaultServer, () => { $('rk-msg').textContent = WAKING; }); }
     catch (e) { $('rk-msg').textContent = 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้ง'; return; }
     const token = await acc.token();
     if (!token) { $('rk-msg').textContent = 'กรุณาเข้าสู่ระบบใหม่อีกครั้ง'; return; }
     state.mode = 'ranked';
-    PB.net.send({ t: 'rankedQueue', token, name, char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin });
+    PB.net.send({ t: 'rankedQueue', token, name, share: $('rk-share').checked, char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin });
     rk.queued = true;
     $('rk-msg').textContent = ''; $('rk-qtext').textContent = 'กำลังเข้าคิว...';
     renderRanked();
@@ -432,7 +508,7 @@
     const el = $('res-ranked'), m = rk.result;
     el.classList.toggle('hidden', !(race && race.ranked));
     if (!m) { el.textContent = 'กำลังรอผลการแข่งของทุกคนเพื่อคำนวณแต้ม Ranked...'; return; }
-    if (m.error) { el.textContent = 'บันทึกผล Ranked ไม่สำเร็จ'; return; }
+    if (m.error) { el.textContent = m.lost ? 'หลุดจากเซิร์ฟเวอร์ก่อนจบการแข่ง: Ranked รอบนี้ไม่นับแต้ม' : 'บันทึกผล Ranked ไม่สำเร็จ'; return; }
     const why = { invalid: ' (ข้อมูลการแข่งผิดปกติ นับเป็นอันดับท้าย)', left: ' (ออกกลางคัน)', timeout: ' (หมดเวลา)' }[m.out] || '';
     const t = tierInfo(m.tier);
     el.innerHTML = `🏆 Ranked: อันดับ <b>${m.place}/${m.humans}</b> ในผู้เล่นจริง${why} • ` +
@@ -492,15 +568,21 @@
     const r = race.racers.find(q => q.netId === m.id);
     if (r && r.ctrl === 'remote') { r.ctrl = 'bot'; r.net = null; bigMsg(`${r.name} ออกจากเกม`, true); }
   });
+  // the server is shutting down (an update or the free plan going to sleep): rooms and races on it are gone
+  net.on('serverRestart', () => {
+    if (race && race.online && race.ranked) $('res-ranked').textContent = 'เซิร์ฟเวอร์รีสตาร์ต: Ranked รอบนี้ไม่นับแต้ม';
+  });
   net.on('disconnect', () => {
-    if (rk.queued) { rk.queued = false; $('rk-msg').textContent = 'หลุดจากเซิร์ฟเวอร์'; renderRanked(); }
+    const lost = PB.net.restarting ? 'เซิร์ฟเวอร์กำลังรีสตาร์ต ห้องนี้ปิดแล้ว เข้าใหม่ได้ในอีกสักครู่' : 'หลุดจากเซิร์ฟเวอร์';
+    if (rk.queued) { rk.queued = false; $('rk-msg').textContent = lost; renderRanked(); }
     if (race && race.online) {
-      // finish the race offline: everyone else becomes a local bot
+      // finish the race offline: everyone else becomes a local bot (a Ranked race the server never finished earns no RP)
       race.online = false;
       race.racers.forEach(r => { if (r.ctrl === 'remote') r.ctrl = 'bot'; });
-      bigMsg('หลุดจากเซิร์ฟเวอร์', true);
+      bigMsg(PB.net.restarting ? 'เซิร์ฟเวอร์รีสตาร์ต' : 'หลุดจากเซิร์ฟเวอร์', true);
+      if (race.ranked && !rk.result) rk.result = { error: true, lost: true };
     } else if (state.screen === 'lobby') {
-      goScreen('online'); $('on-msg').textContent = 'หลุดจากเซิร์ฟเวอร์';
+      goScreen('online'); $('on-msg').textContent = lost;
     }
   });
 
@@ -629,7 +711,7 @@
     const act = $('btn-shop-act');
     if (id === PB.shop.skin) { act.textContent = '✔ ใส่อยู่'; act.disabled = true; }
     else if (PB.shop.owns(id)) { act.textContent = 'ใส่สกินนี้'; act.disabled = false; }
-    else if (k.gem) { act.textContent = `ซื้อ 💎 ${gemPrice(id).toLocaleString()}`; act.disabled = false; }
+    else if (k.gem) { act.textContent = `${PB.account.isGuest() ? '🔒 ' : ''}ซื้อ 💎 ${gemPrice(id).toLocaleString()}`; act.disabled = false; }
     else { act.textContent = `ซื้อ 🪙 ${k.price.toLocaleString()}`; act.disabled = false; }
     buildShopGrid();
     setMenuModel(PB.shop.dress(PB.CHARACTERS[state.charIdx], id));
@@ -639,7 +721,7 @@
   // a gem skin: the server takes the gems, then the skin is given and worn
   async function buyWithGems(id) {
     const pay = PB.pay, cost = gemPrice(id), act = $('btn-shop-act');
-    if (!pay.user) { topupFrom = 'shop'; goScreen('topup'); $('tu-msg').textContent = 'เข้าสู่ระบบก่อน เพื่อใช้ 💎 Gems'; return; }
+    if (!pay.user) { askSignIn('ซื้อด้วย 💎 Gems'); return; }
     if (pay.gems !== null && pay.gems < cost) {
       $('shop-msg').innerHTML = `💎 ไม่พอ ขาดอีก ${(cost - pay.gems).toLocaleString()} <button class="chip" id="shop-topup">เติม Gems</button>`;
       $('shop-topup').addEventListener('click', () => { topupFrom = 'shop'; goScreen('topup'); });
@@ -695,6 +777,7 @@
     $('ms-reset').textContent = `ภารกิจใหม่ใน ${pass.resetIn()} ชม.`;
     const ms = pass.missions();
     $('ms-list').innerHTML = ms.map(m => `<li class="${m.done ? 'done' : ''}"><div class="ms-text">${m.done ? '✅ ' : ''}${m.text}` +
+      (m.id === 'boss' && !m.done ? ' <button class="chip ms-go" data-go-boss>ไปด่านบอส ▶</button>' : '') +
       `<div class="bar"><i style="width:${(m.prog / m.target) * 100}%"></i></div></div>` +
       `<div class="ms-prog">${m.prog}/${m.target}</div><div class="ms-rw">+${m.xp} XP<br>🪙 ${m.coins}</div></li>`).join('') +
       `<li class="bonus ${pass.bonusDone ? 'done' : ''}"><div class="ms-text">${pass.bonusDone ? '✅ ' : '⭐ '}ทำครบทั้ง 3 ภารกิจ</div>` +
@@ -715,7 +798,7 @@
     $('ps-track').querySelectorAll('.ps-cell.ready').forEach(c => c.addEventListener('click', () => claimTiers(+c.dataset.tier, c.dataset.prem === '1')));
     $('ps-claim').disabled = !pass.pending();
     const price = PB.pay.priceText(pass.PREMIUM_PRODUCT);
-    $('ps-buy').textContent = pass.premium ? '✔ พรีเมียมแล้ว' : price ? `ปลดล็อก ${price}` : 'ปลดล็อกพรีเมียม';
+    $('ps-buy').textContent = pass.premium ? '✔ พรีเมียมแล้ว' : (PB.account.isGuest() ? '🔒 ' : '') + (price ? `ปลดล็อก ${price}` : 'ปลดล็อกพรีเมียม');
     $('ps-buy').disabled = pass.premium;
     $('ps-login').classList.toggle('hidden', pass.premium || !PB.pay.enabled || !!PB.account.user || !$('ps-login').dataset.asked);
     updatePassBadge();
@@ -746,6 +829,7 @@
   }
   $('btn-pass').addEventListener('click', () => { audio.init(); goScreen('pass'); });
   $('ps-claim').addEventListener('click', () => claimTiers('all'));
+  $('ms-list').addEventListener('click', e => { if (e.target.closest('[data-go-boss]')) $('btn-boss').click(); });
   // the account's save changed (signed in / out, a purchase paid out, a reward): show it
   PB.econ.onChange(() => { updatePassBadge(); if (state.screen === 'pass') renderPass(); if (state.screen === 'shop') pickSkin(shopUI.sel); });
   // premium Pass: real money through Stripe (js/pay.js); a signed-in account keeps it across devices
@@ -756,12 +840,7 @@
         : 'ระบบชำระเงินยังไม่เปิดบนเซิร์ฟเวอร์นี้ ระหว่างนี้เก็บ XP ไว้ก่อนได้ รางวัลพรีเมียมย้อนรับได้ทั้งหมด';
       return;
     }
-    if (!PB.account.user) {
-      $('ps-login').dataset.asked = '1';
-      $('ps-msg').textContent = 'ใส่อีเมลเพื่อเข้าสู่ระบบก่อน แล้วกดปลดล็อกอีกครั้ง';
-      renderPass();
-      return;
-    }
+    if (!PB.account.user) { askSignIn('ปลดล็อก Pass พรีเมียม'); return; }
     $('ps-buy').disabled = true; $('ps-msg').textContent = 'กำลังไปหน้าชำระเงิน...';
     try { await pay.buy(pass.PREMIUM_PRODUCT); }
     catch (e) {
@@ -780,12 +859,168 @@
   });
   updatePassBadge();
 
+  // ---------------- welcome: sign in or play as a guest (js/account.js) ----------------
+  // shown on first open when this server has accounts; a guest plays at once (progress in this browser) but can't buy
+  let welcomeBack = null;   // the screen ◀ returns to, or null on first open (then only the two choices)
+  function askSignIn(what) {
+    welcomeBack = state.screen === 'welcome' ? welcomeBack : state.screen || 'title';
+    goScreen('welcome');
+    $('wl-reason').textContent = `🔒 ผู้เล่น Guest ${what} ไม่ได้ เข้าสู่ระบบก่อนนะ`;
+    $('wl-reason').classList.remove('hidden');
+  }
+  function renderWelcome() {
+    const acc = PB.account, user = acc.user;
+    $('wl-reason').classList.add('hidden');
+    $('wl-signin').classList.toggle('hidden', !!user);
+    $('wl-account').classList.toggle('hidden', !user);
+    if (user) $('wl-user').textContent = user.email || 'ผู้เล่น';
+    $('wl-guest-box').classList.toggle('hidden', !!user || (welcomeBack !== null && acc.choseGuest()));
+    $('wl-back').classList.toggle('hidden', welcomeBack === null);
+    $('wl-profile').classList.toggle('hidden', welcomeBack === null || !PB.profile.current);
+    $('wl-msg').textContent = '';
+  }
+  function renderAccountButton() {
+    const acc = PB.account, b = $('btn-account');
+    b.classList.toggle('hidden', !acc.enabled);
+    b.textContent = acc.user ? '👤 ' + ((acc.user.email || 'บัญชี').split('@')[0]).slice(0, 12) : '👤 Guest • เข้าสู่ระบบ';
+  }
+  $('btn-account').addEventListener('click', () => { audio.init(); welcomeBack = 'title'; goScreen('welcome'); });
+  $('wl-back').addEventListener('click', () => goScreen(welcomeBack || 'title'));
+  $('wl-guest').addEventListener('click', () => {
+    audio.init(); PB.account.playAsGuest();
+    if (!PB.profile.current) { openOnboard(false); return; }   // a new player: make a racer first
+    goScreen(welcomeBack && welcomeBack !== 'welcome' ? welcomeBack : 'title');
+  });
+  $('wl-send').addEventListener('click', async () => {
+    const email = $('wl-email').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('wl-msg').textContent = 'ใส่อีเมลให้ถูกต้อง'; return; }
+    $('wl-send').disabled = true; $('wl-msg').textContent = 'กำลังส่ง...';
+    try { await PB.account.login(email); $('wl-msg').textContent = `ส่งลิงก์ไปที่ ${email} แล้ว เปิดอีเมลบนเครื่องนี้แล้วกดลิงก์เพื่อเข้าสู่ระบบ`; }
+    catch (e) { $('wl-msg').textContent = 'ส่งลิงก์ไม่สำเร็จ ลองใหม่อีกครั้ง (' + e.message + ')'; }
+    $('wl-send').disabled = false;
+  });
+  $('wl-email').addEventListener('keydown', e => { if (e.key === 'Enter') $('wl-send').click(); });
+  $('wl-logout').addEventListener('click', () => PB.account.logout());
+  $('wl-profile').addEventListener('click', () => openOnboard(true));
+
+  // ---------------- new player: male/female and a racer, a name and a country, then the tutorial ----------------
+  // the racers each choice offers (the first is picked to start with)
+  const GENDER_CHARS = { m: ['sunny', 'blaze', 'frost', 'dusk'], f: ['nova', 'leaf', 'ruby', 'sky'] };
+  const ob = { gender: null, char: null, edit: false, step: 1 };
+  const RULES = PB.RULES;
+  // the player's own racer in races on this device: their profile name (the racer's name until they have one)
+  const myName = () => (PB.profile.current ? PB.profile.current.name : null);
+  const flagHtml = c => (c ? `<span class="flag" title="${esc(c)}">${RULES.flag(c)}</span>` : '');
+  RULES.COUNTRIES.forEach(([c, n]) => $('ob-country').insertAdjacentHTML('beforeend', `<option value="${c}">${RULES.flag(c)} ${n}</option>`));
+  // edit: change name/country later (from the 👤 screen); otherwise the first-time setup that ends in the tutorial
+  function openOnboard(edit) {
+    const p = PB.profile.current;
+    Object.assign(ob, { edit, gender: p ? p.gender : null, char: p && p.char ? p.char : null, step: edit && p ? 2 : 1 });
+    goScreen('onboard');
+  }
+  const tutRewardOpen = () => {
+    const p = PB.profile.current;
+    if (PB.account.user) return !(p && p.tutorialRewarded);
+    return store.get('pb-tutorial-reward') !== '1';
+  };
+  function renderOnboard() {
+    $('ob-step1').classList.toggle('hidden', ob.step !== 1);
+    $('ob-step2').classList.toggle('hidden', ob.step !== 2);
+    $('ob-msg').textContent = '';
+    if (ob.step === 1) {
+      document.querySelectorAll('[data-gender]').forEach(b => b.classList.toggle('sel', b.dataset.gender === ob.gender));
+      $('ob-chars').innerHTML = ob.gender ? GENDER_CHARS[ob.gender].map(id => {
+        const c = PB.CHARACTERS.find(x => x.id === id);
+        return `<button class="ob-char${id === ob.char ? ' sel' : ''}" data-char="${id}"><img src="${portraits[id] || ''}" alt=""><b>${esc(c.name)}</b><small>${esc(c.title)}</small></button>`;
+      }).join('') : '<div class="ob-hint">เลือกตัวละครชายหรือหญิงก่อน</div>';
+      $('ob-next').disabled = !ob.char;
+      return;
+    }
+    const p = PB.profile.current, c = PB.CHARACTERS.find(x => x.id === ob.char) || PB.CHARACTERS[state.charIdx];
+    $('ob-face').src = portraits[c.id] || '';
+    $('ob-charname').textContent = c.name; $('ob-chartitle').textContent = c.title;
+    $('ob-name').value = p ? p.name : (store.get('pb-name') || '');
+    $('ob-country').value = p ? p.country : PB.profile.guessCountry();
+    $('ob-title2').firstChild.textContent = ob.edit ? 'แก้ไขโปรไฟล์ ' : 'ตั้งชื่อตัวละคร ';
+    $('ob-new').classList.toggle('hidden', ob.edit);
+    $('ob-edit').classList.toggle('hidden', !ob.edit);
+    const T = RULES.TUTORIAL_REWARD;
+    $('ob-reward').textContent = tutRewardOpen() ? `รับ 🪙 ${T.coins} + ${T.xp} XP` : '1 นาที';
+  }
+  document.querySelectorAll('[data-gender]').forEach(b => b.addEventListener('click', () => {
+    audio.init(); audio.sfx('select');
+    if (ob.gender !== b.dataset.gender) { ob.gender = b.dataset.gender; ob.char = GENDER_CHARS[ob.gender][0]; }
+    renderOnboard(); showcaseChar(ob.char);
+  }));
+  $('ob-chars').addEventListener('click', e => {
+    const b = e.target.closest('[data-char]');
+    if (!b) return;
+    audio.sfx('select'); ob.char = b.dataset.char; renderOnboard(); showcaseChar(ob.char);
+  });
+  // the picked racer stands on the menu stage behind the panel
+  function showcaseChar(id) {
+    const i = PB.CHARACTERS.findIndex(c => c.id === id);
+    if (i < 0) return;
+    state.charIdx = i;
+    setMenuModel(PB.shop.dress(PB.CHARACTERS[i], PB.shop.skin));
+  }
+  $('ob-next').addEventListener('click', () => { if (ob.char) { ob.step = 2; audio.sfx('select'); renderOnboard(); } });
+  async function saveOnboard() {
+    const btns = ['ob-tut', 'ob-skip', 'ob-save'].map($);
+    btns.forEach(b => { b.disabled = true; });
+    $('ob-msg').textContent = 'กำลังบันทึก...';
+    try {
+      const p = await PB.profile.save({ name: $('ob-name').value, gender: ob.gender || (PB.profile.current || {}).gender || 'm',
+        country: $('ob-country').value, char: ob.char });
+      store.set('pb-name', p.name); $('on-name').value = p.name; $('rk-name').value = p.name;
+      if (ob.char) showcaseChar(ob.char);
+      $('ob-msg').textContent = '';
+      return p;
+    } catch (e) {
+      $('ob-msg').textContent = e.message && !/^HTTP/.test(e.message) ? e.message : 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง';
+      return null;
+    } finally { btns.forEach(b => { b.disabled = false; }); }
+  }
+  $('ob-tut').addEventListener('click', async () => {
+    audio.init();
+    if (!(await saveOnboard())) return;
+    leaveOnline(); state.mode = 'solo'; startRace(null, { tutorial: true });
+  });
+  $('ob-skip').addEventListener('click', async () => {
+    if (!(await saveOnboard())) return;
+    goScreen('title');
+    PB.toast('ข้ามบทสอนแล้ว จึงไม่ได้รับรางวัล • เล่นบทสอนครบทุกขั้นจากเมนู 🎓 เมื่อไรก็ได้ เพื่อรับรางวัล');
+  });
+  $('ob-save').addEventListener('click', async () => { if (await saveOnboard()) { PB.toast('✔ บันทึกโปรไฟล์แล้ว'); goScreen('title'); } });
+  $('ob-back').addEventListener('click', () => goScreen('title'));
+  $('ob-name').addEventListener('keydown', e => { if (e.key === 'Enter') (ob.edit ? $('ob-save') : $('ob-tut')).click(); });
+  // the profile name is the name others see: in the lobby and (signed in) in the Ranked leaderboard
+  PB.profile.onChange(() => {
+    const p = PB.profile.current;
+    if (p) { $('on-name').value = p.name; $('rk-name').value = p.name; }
+    if (state.screen === 'ranked') renderRanked();
+  });
+  // signed in or out: buttons and locks follow; signing in from the welcome screen goes on to where the player was
+  PB.account.onChange(() => {
+    renderAccountButton(); renderOffer(); showGems();
+    if (state.screen === 'shop') pickSkin(shopUI.sel);
+    if (state.screen === 'pass') renderPass();
+    if (state.screen === 'welcome') {
+      if (PB.account.user && welcomeBack === null) {
+        PB.toast('✔ เข้าสู่ระบบแล้ว ความคืบหน้าจะถูกบันทึกในบัญชี'); goScreen('title');
+        PB.profile.ready.then(() => { if (!PB.profile.current && state.screen === 'title') openOnboard(false); });
+      }
+      else renderWelcome();
+    }
+  });
+
   // ---------------- Starter Pack (real money, js/pay.js) ----------------
   const pay = PB.pay;
   const fmtLeft = ms => { const h = Math.floor(ms / 3600e3), m = Math.floor(ms / 60e3) % 60; return `${h}:${String(m).padStart(2, '0')} ชม.`; };
   function renderOffer() {
     const open = pay.offerOpen(), left = fmtLeft(pay.offerLeft()), price = pay.priceText('starter');
     $('offer-banner').classList.toggle('hidden', !open);
+    $('offer-banner').classList.toggle('locked', PB.account.isGuest());
     $('offer-price').textContent = price;
     $('offer-time').textContent = `เหลือ ${left}`;
     if (state.screen !== 'offer') return;
@@ -824,7 +1059,7 @@
   let topupFrom = 'title';   // where ◀ goes back to
   const baht = amount => (amount / 100).toLocaleString() + ' บาท';
   const showGems = () => {
-    document.querySelectorAll('[data-gem-btn]').forEach(b => b.classList.toggle('hidden', !pay.enabled));
+    document.querySelectorAll('[data-gem-btn]').forEach(b => { b.classList.toggle('hidden', !pay.enabled); b.classList.toggle('locked', PB.account.isGuest()); });
     document.querySelectorAll('[data-gems]').forEach(e => { e.textContent = pay.gems === null ? (pay.user ? '…' : '0') : pay.gems.toLocaleString(); });
   };
   document.querySelectorAll('[data-gem-btn]').forEach(b => b.addEventListener('click', () => {
@@ -1070,12 +1305,12 @@
       this.icy = 0; this.knockT = 0;   // Ice Road slide / Mega Thruster knock cooldown
       this.turbo = 0; this.spin = 0; this.shield = 0; this.shock = 0;
       this.drifting = false; this.driftDir = 0; this.driftTime = 0;
-      this.steerVis = 0; this.hop = 0; this.bob = Math.random() * 10; this.wallCd = 0;
+      this.hop = 0; this.bob = Math.random() * 10; this.wallCd = 0;
       this.bounceT = 0; this.bounceH = 0; this.pSpin = 0; this.pShock = 0; this.pBurn = 0;
       this.wrongTime = 0;
       // jumping / falling
       this.air = false; this.vy = 0; this.airTime = 0; this.onRamp = null;
-      this.falling = false; this.fallT = 0; this.respawnT = 0; this.land = 0;
+      this.falling = false; this.fallT = 0; this.respawnT = 0;
       this.moveHeading = this.heading;   // travel direction; lags the nose on slippery tracks
       const st = def.stats;
       this.maxSpeed = 70 + (st.speed - 3) * 2.6;
@@ -1513,7 +1748,7 @@
 
     // hang time pays out a landing boost, like CTR
     landed(groundY) {
-      this.air = false; this.pos.y = groundY; this.vy = 0; this.land = 0.25;
+      this.air = false; this.pos.y = groundY; this.vy = 0;
       const big = this.airTime > 0.6 && this.spin <= 0 && !this.glided;
       if (big) this.chargeUlt(Math.min(this.airTime, 2) * 8);
       this.glided = false;
@@ -1582,20 +1817,24 @@
       const pop = this.spin > this.pSpin + 0.3 ? 2.4 : this.shock > this.pShock + 0.3 ? 1.6 : this.burn > this.pBurn + 0.3 ? 1.1 : 0;
       this.pSpin = this.spin; this.pShock = this.shock; this.pBurn = this.burn;
       if (pop) { this.bounceT = BOUNCE_T; this.bounceH = pop; }
-      if (this.bounceT > 0) { this.bounceT = Math.max(0, this.bounceT - dt); if (this.bounceT === 0) this.land = 0.25; }   // squash on touchdown
+      this.bounceT = Math.max(0, this.bounceT - dt);
       const bounceY = this.bounceT > 0 ? Math.sin((1 - this.bounceT / BOUNCE_T) * Math.PI) * this.bounceH : 0;
       m.root.position.set(this.pos.x, this.pos.y + 0.35 + Math.sin(this.bob) * 0.12 + hopY + bounceY, this.pos.z);
       // nose follows the road, or the flight arc while airborne
       const pitch = this.air ? -clamp(this.vy * 0.025, -0.4, 0.4) : -Math.asin(clamp(s.t.y, -0.9, 0.9));
-      m.root.rotation.set(pitch - Math.min(this.speed, 140) * 0.0006 - this.stage * 0.02, this.heading, 0);
-      // squash on landing
-      this.land = Math.max(0, this.land - dt);
-      const sq = Math.sin(this.land / 0.25 * Math.PI) * 0.18;
-      m.body.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
+      const nose = pitch - Math.min(this.speed, 140) * 0.0006 - this.stage * 0.02;
+      m.root.rotation.set(m.root.rotation.x + (nose - m.root.rotation.x) * (1 - Math.exp(-20 * dt)), this.heading, 0);
       // blink while invulnerable after a respawn
       m.root.visible = !(this.respawnT > 0 && Math.floor(this.respawnT * 12) % 2 === 0);
-      this.steerVis += ((this.spin > 0 ? 0 : inp.steer) - this.steerVis) * Math.min(1, 8 * dt);
-      m.body.rotation.z = -this.steerVis * 0.2 - (this.drifting ? this.driftDir * 0.12 : 0);
+      const flail = this.spin > 0 || this.falling;
+      const hit = flail || this.bounceT > 0;
+      PB.animateRider(m, { dt, steer: flail ? Math.sin(race.time * 18) : inp.steer,
+        drift: this.drifting ? this.driftDir : 0, driftTime: this.driftTime, stage: this.stage, speed: this.speed, time: race.time,
+        turbo: this.turbo > 0, ramp: !!this.onRamp, air: this.air || this.falling || this.bounceT > 0,
+        vy: this.vy, hit, falling: this.falling });
+      // Bank the rider and board together so neither foot slips through the deck.
+      const a = m.anim;
+      m.body.rotation.z = -a.lean * (0.24 + 0.065 * Math.abs(a.slide)) * (1 - 0.56 * a.air);
       // Wind Glide: corkscrew roll around the direction of travel, pivoting at the rider's middle;
       // eased 3 full turns, so it ends upright exactly when the ultimate does
       const roll = this.stage === 4 && this.def.ult === 'glide' ? this.corkscrewAngle() : 0;
@@ -1605,11 +1844,6 @@
       } else if (m.body.position.x || m.body.position.y) m.body.position.set(0, 0, 0);
       if (this.spin > 0) m.body.rotation.y = (1.4 - this.spin) * 11;
       else m.body.rotation.y += ((this.drifting ? this.driftDir * 0.5 : 0) - wrapAngle(m.body.rotation.y)) * Math.min(1, 10 * dt);
-      // turning pose; while spun out by a hit the rider flails left and right
-      const flail = this.spin > 0 || this.falling;
-      PB.animateRider(m, { dt, steer: flail ? Math.sin(race.time * 18) : this.steerVis,
-        drift: this.drifting ? this.driftDir : 0, stage: this.stage, speed: this.speed, time: race.time,
-        air: this.air || this.falling || this.bounceT > 0 ? 1 : 0 });
       m.shield.visible = this.shield > 0;
       m.shield.material.color.setHex(this.stage === 4 && this.def.ult === 'radiant' ? 0xffd23a : 0x44ccff);
       if (m.shield.visible) m.shield.material.opacity = 0.2 + Math.sin(race.time * 10) * 0.06;
@@ -2579,12 +2813,12 @@
 
     // grid: 4 rows x 2. Solo: 7 random bots and the player starts at the back
     if (!grid && (opts.boss || opts.tutorial)) {   // boss stage: just you (and the fish); the tutorial: just you
-      grid = [{ id: 'me', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, bot: false, local: true }];
+      grid = [{ id: 'me', name: myName(), char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, bot: false, local: true }];
     }
     if (!grid) {
       const others = PB.CHARACTERS.filter((c, i) => i !== state.charIdx).sort(() => Math.random() - 0.5).slice(0, 7);
       grid = others.map((c, i) => ({ id: 'bot' + i, char: c.id, skin: PB.shop.botSkin(), bot: true }));
-      grid.push({ id: 'me', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, bot: false, local: true });
+      grid.push({ id: 'me', name: myName(), char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, bot: false, local: true });
     }
     const myId = race.online ? PB.net.id : 'me';
     grid.forEach((g, i) => {
@@ -2761,10 +2995,10 @@
       keys: 'เกจ BOOSTER และเกจ ★ เต็มทั้งคู่ → กด <b>Shift</b> ผ่าน Lv.3 ไปให้ได้ จะปล่อย <b>{ult}</b>!',
       touch: 'เกจ BOOSTER และเกจ ★ เต็มทั้งคู่ → กดปุ่ม <b>BOOST</b> ผ่าน Lv.3 ไปให้ได้ จะปล่อย <b>{ult}</b>!' },
   ];
-  const tut = { i: -1, prog: 0, base: 0, okT: 0 };
+  const tut = { i: -1, prog: 0, base: 0, okT: 0, skipped: false };
   function tutorialStart() {
     metric('tut_start');
-    tut.i = -1;
+    tut.i = -1; tut.skipped = false;
     $('tut-done').classList.add('hidden');
     $('tut').classList.remove('hidden');
     tutNext();
@@ -2804,12 +3038,22 @@
     store.set(TUT_KEY, '1');
     markTutorialButton();
     metric('tut_done');
+    // the reward: once, and only for doing every step (a skipped step, or skipping the tutorial, pays nothing)
+    const el = $('tut-reward');
+    el.classList.remove('hidden');
+    if (tut.skipped) { el.textContent = 'ข้ามบางขั้น จึงไม่ได้รับรางวัลบทสอน • ทำครบทุกขั้นเพื่อรับรางวัล'; el.className = 'tut-reward none'; return; }
+    el.textContent = 'กำลังรับรางวัล...'; el.className = 'tut-reward';
+    PB.profile.claimTutorial().then(r => {
+      el.innerHTML = r ? `🎁 รางวัลบทสอน: <b>🪙 +${r.coins}</b> และ <b>+${r.xp} XP</b>` : 'รับรางวัลบทสอนไปแล้ว';
+      if (!r) el.className = 'tut-reward none';
+      if (PB.profile.current && r) PB.profile.current.tutorialRewarded = true;
+    });
   }
   // new players see the tutorial button pulse until they have finished it once
   function markTutorialButton() { $('btn-tutorial').classList.toggle('new', store.get(TUT_KEY) !== '1'); }
   markTutorialButton();
   $('btn-tutorial').addEventListener('click', () => { audio.init(); leaveOnline(); state.mode = 'solo'; startRace(null, { tutorial: true }); });
-  $('tut-skip').addEventListener('click', () => { if (race && race.tutorial && tut.okT <= 0) { audio.sfx('select'); tutNext(); } });
+  $('tut-skip').addEventListener('click', () => { if (race && race.tutorial && tut.okT <= 0) { audio.sfx('select'); tut.skipped = true; tutNext(); } });
   $('tut-race').addEventListener('click', () => { state.mode = 'solo'; goScreen('track'); });
   $('tut-menu').addEventListener('click', () => goScreen('title'));
 
@@ -2896,6 +3140,7 @@
       document.body.style.cursor = '';
     });
   }
+
   // ---------------- Boss Stage: escape the giant electric arowana ----------------
   // You auto-run along the road and only dodge left/right; the camera looks back at the chase.
   // Bubbles slow you down (and let it gain on you); touching an electric baby fish, or getting caught, is Game Over.
@@ -3079,19 +3324,20 @@
     $('res-title').textContent = won ? '🏁 หนีรอดสำเร็จ!' : '💀 GAME OVER';
     $('res-body').innerHTML = `<tr class="me"><td>${won ? '🏁' : '💀'}</td><td>${esc(p.name)} (คุณ)</td>` +
       `<td>${won ? fmtTime(p.finishTime) : `ไปได้ ${Math.round(frac * 100)}%`}</td></tr>`;
+    $('res-pass').innerHTML = '';
+    // a win pays the stage's coins and counts for the daily Boss mission (js/rules.js passRecordBoss)
     if (won && !PB.shop.signedIn) {
-      const coins = PB.shop.guestReward(1, state.diff, false);
-      $('res-coins').innerHTML = `ได้รับ <b>🪙 +${coins}</b> <span>รวม 🪙 ${PB.shop.coins.toLocaleString()}</span>`;
+      const coins = PB.shop.guestReward(1, state.diff, false), ps = PB.pass.guestRecordBoss();
+      renderReward({ coins, xp: ps.xp, passCoins: ps.coins, completed: ps.completed, tierBefore: ps.tierBefore, tierAfter: ps.tierAfter });
     } else if (won) {
       $('res-coins').innerHTML = '<span>กำลังบันทึกรางวัล...</span>';
       const r = race;
       PB.econ.soloRace({ place: 1, diff: state.diff, boss: true })
-        .then(rw => { if (race === r) $('res-coins').innerHTML = `ได้รับ <b>🪙 +${rw.coins}</b> <span>รวม 🪙 ${PB.shop.coins.toLocaleString()}</span>`; })
+        .then(rw => { if (race === r) renderReward(rw); })
         .catch(e => { if (race === r) $('res-coins').innerHTML = `<span>${e.status === 429 ? 'เล่นเร็วเกินไป รอบนี้ไม่ได้รับรางวัล' : 'บันทึกรางวัลไม่สำเร็จ'}</span>`; });
     } else {
       $('res-coins').innerHTML = `<span>${B.over === 'fish' ? 'โดนลูกปลาไฟฟ้าช็อต' : 'ปลาตะพัดยักษ์ไล่ทัน'} — หลบให้ดีแล้วลองใหม่!</span>`;
     }
-    $('res-pass').innerHTML = '';
     $('btn-again').textContent = won ? 'เล่นอีกครั้ง' : 'ลองอีกครั้ง';
     $('btn-tracks').classList.add('hidden');
     $('btn-chars').classList.remove('hidden');
@@ -3343,14 +3589,15 @@
       if (menu.model) {
         if (menu.drag == null) { menu.yaw += menu.spin * dt; menu.spin *= Math.exp(-2.5 * dt); }   // fling coasts to a stop
         menu.model.root.rotation.y = menu.yaw;
-        menu.model.root.position.y = 0.3 + Math.sin(menu.t * 2) * 0.15;
+        menu.model.root.position.y = 0.3 + Math.sin(menu.t * 2) * 0.065;
         menu.model.flames.forEach(f => {
           const l = 0.6 + Math.random() * 0.2; f.outer.scale.set(1, l, 1); f.outer.position.z = -2.15 - 0.7 * l;
           if (menu.model.rainbow) f.outer.material.color.setHSL((menu.t * 0.8) % 1, 1, 0.6);
         });
         // showroom: standing relaxed on the board, breathing and shifting weight
         menu.model.body.rotation.z = 0; menu.model.rider.rotation.y = 0;
-        PB.animateRider(menu.model, { dt, steer: 0, drift: 0, stage: 0, speed: 0, time: menu.t, mode: 'stand' });
+        PB.animateRider(menu.model, { dt, steer: 0, drift: 0, stage: 0, speed: 0,
+          time: menu.t - menu.poseStart, mode: 'stand', greet: state.screen !== 'shop' });
       }
       const onRight = state.screen === 'char' || state.screen === 'shop';
       const onLeft = state.screen === 'title';   // title menu sits on the left, so the racer stands on the right
@@ -3454,5 +3701,14 @@
     $('loading').classList.add('hidden');
     requestAnimationFrame(loop);
     if (inviteCode) { state.mode = 'online'; goScreen('online'); $('on-code').value = inviteCode; connectAnd({ t: 'join', code: inviteCode }); }
+    // first open on a server with accounts: sign in or play as a guest (an invite link goes straight to the room)
+    await PB.account.ready;
+    renderAccountButton();
+    if (PB.account.enabled && !PB.account.user && !PB.account.choseGuest() && !inviteCode && state.screen === 'title') {
+      welcomeBack = null; goScreen('welcome');
+      return;
+    }
+    await PB.profile.ready;
+    if (!PB.profile.current && !inviteCode && state.screen === 'title') openOnboard(false);
   })();
 })();

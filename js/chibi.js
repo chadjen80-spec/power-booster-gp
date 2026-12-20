@@ -191,17 +191,22 @@
   const FACE = { phiStart: Math.PI / 2 - 1.05, phiLen: 2.1, thetaStart: 1.0, thetaLen: 1.55 };   // reaches down to the chin
   function ellipse(x, cx, cy, rx, ry) { x.beginPath(); x.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); }
   // One anime face for every racer (code-built heads and Blender "Face" layers alike): big glossy eyes with a thick lash
-  // line and a flick at the outer corner, tapered brows, a small smile, blush with hatch strokes. closed = the blink frame.
+  // line and a flick at the outer corner, tapered brows, a small smile, blush with hatch strokes.
+  // expression: true for a blink, 'wink' for a one-eyed smile, otherwise neutral.
   // G holds where things go on the canvas, in pixels: eye(s) -> {cx, cy, rx, ry}, brow(s) -> [x0, y0, xm, ym, x1, y1],
   // blush(s) -> [x, y], mouth -> [x, y, halfWidth], nose -> [x, y] or null, browColor. s = -1 is the character's right (screen left).
-  function drawAnimeFace(x, def, closed, G) {
+  function drawAnimeFace(x, def, expression, G) {
     const ec = new THREE.Color(def.eyes), hex = col => '#' + col.getHexString();
     const deep = hex(ec.clone().multiplyScalar(0.28)), mid = hex(ec.clone().multiplyScalar(0.75)), light = hex(ec.clone().lerp(new THREE.Color(1, 1, 1), 0.35));
     const lash = '#3a1e16';
     x.lineCap = 'round'; x.lineJoin = 'round';
     for (const s of [-1, 1]) {
       const { cx, cy, rx, ry } = G.eye(s);
-      if (closed) {
+      if (expression === 'wink' && s < 0) {
+        x.strokeStyle = lash; x.lineWidth = ry * 0.18;
+        x.beginPath(); x.moveTo(cx - rx, cy + ry * 0.24);
+        x.quadraticCurveTo(cx, cy - ry * 0.58, cx + rx, cy + ry * 0.14); x.stroke();
+      } else if (expression === true) {
         // lids shut: a soft downward curve with lashes along it and the flick at the outer corner
         x.strokeStyle = lash; x.lineWidth = ry * 0.16;
         x.beginPath(); x.ellipse(cx, cy + ry * 0.05, rx * 1.02, ry * 0.42, 0, Math.PI * 0.08, Math.PI * 0.92); x.stroke();
@@ -254,16 +259,21 @@
     // small smile
     const [mx, my, mw] = G.mouth;
     x.strokeStyle = '#5a2a20'; x.lineWidth = mw * 0.12;
-    x.beginPath(); x.moveTo(mx - mw, my - mw * 0.12); x.quadraticCurveTo(mx, my + mw * 0.42, mx + mw, my - mw * 0.12); x.stroke();
+    x.beginPath(); x.moveTo(mx - mw, my - mw * 0.12); x.quadraticCurveTo(mx, my + mw * 0.42, mx + mw, my - mw * 0.12);
+    if (expression === 'wink') {
+      x.bezierCurveTo(mx + mw * 0.7, my + mw * 1.4, mx - mw * 0.7, my + mw * 1.4, mx - mw, my - mw * 0.12);
+      x.fillStyle = '#f5758c'; x.fill();
+    }
+    x.stroke();
   }
 
   // code-built heads: the face is painted on a sphere patch (FACE) over the front of the head, 512 px across;
   // 1 px = the same angle both ways, so the patch is 378 px tall. Proportions follow Blaze's sculpted head.
-  function faceTexture(def, closed) {
+  function faceTexture(def, expression) {
     const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * FACE.thetaLen / FACE.phiLen);
     const x = c.getContext('2d');
     const C = 256, ry = 58;
-    drawAnimeFace(x, def, closed, {
+    drawAnimeFace(x, def, expression, {
       eye: s => ({ cx: C + s * 100, cy: 186, rx: 50, ry }),
       brow: s => [C + s * 48, 108, C + s * 96, 94, C + s * 146, 112],
       blush: s => [C + s * 148, 268],
@@ -319,7 +329,7 @@
     const face = new THREE.Mesh(
       new THREE.SphereGeometry(HEAD_R + 0.006, 40, 20, FACE.phiStart, FACE.phiLen, FACE.thetaStart, FACE.thetaLen), faceMat);
     head.add(face);
-    head.userData.face = { mat: faceMat, open, shut };   // animateRider swaps the map to blink
+    head.userData.face = { mat: faceMat, open, shut, makeWink: () => faceTexture(def, 'wink') };
     // little ears
     for (const s of [-1, 1]) { const e = mesh(sphere(1, 12, 10), skinM, s * 0.88, -0.05, 0.02, head); e.scale.set(0.1, 0.17, 0.12); }
 
@@ -813,6 +823,95 @@
     leg.shin.quaternion.copy(leg.thigh.quaternion).invert().multiply(IK.q);
   }
 
+  // Showroom choreography. One clock per selection, in seconds. Leave time between
+  // actions for the rider to settle and hold eye contact with the player.
+  const IDLES = {
+    nova:  { gesture: 'wave', pace: 1,    side: 1, wink: true },
+    blaze: { gesture: 'pump', pace: 1.1,  side: -1 },
+    frost: { gesture: 'bow',  pace: 0.82, side: 1 },
+    leaf:  { gesture: 'glide', pace: 0.86, side: -1 },
+    ruby:  { gesture: 'pump', pace: 0.96, side: 1 },
+    dusk:  { gesture: 'bow',  pace: 0.94, side: -1 },
+    sky:   { gesture: 'beat', pace: 1.04, side: 1 },   // Mira's saved id
+    sunny: { gesture: 'wave', pace: 1.12, side: 1 },
+  };
+  // Ease into a pose, hold, then release. Endpoints have zero velocity.
+  const pulse = (t, start, peak, hold, end) => smooth01(start, peak, t) * smooth01(end, hold, t);
+  const greetingTime = (t, p) => p.greet === false ? 0 : t % 24;
+  function standTargets(m, p, T, hx) {
+    const { gesture, pace, side } = m.idle;
+    const t = p.time * pace, beat = t % 12, intro = greetingTime(t, p);
+    const breath = Math.sin(t * 1.82 + 0.22 * Math.sin(t * 0.8));
+    const shift = side * (0.8 - 1.8 * pulse(beat, 2.6, 3.85, 6.9, 8.45));
+    const transfer = 1 - shift * shift;   // soften the knees as the hips cross the board
+    const look = side * (pulse(beat, 3.55, 4.08, 5.12, 5.75) - 0.68 * pulse(beat, 8.5, 8.94, 9.45, 10.2));
+    const follow = side * (pulse(beat, 3.74, 4.36, 5.2, 6) - 0.68 * pulse(beat, 8.68, 9.2, 9.55, 10.4));
+    // Track a shallow turn of the showroom, but let the player inspect the profile and back.
+    const yaw = m.root.rotation.y;
+    const focus = -0.58 * Math.sin(yaw) * smooth01(0, 0.8, Math.cos(yaw));
+    const nod = pulse(beat, 5.78, 6.04, 6.1, 6.52);
+    const swing = Math.sin(t * 1.82 - 0.6);
+    T.drop = 0.042 + 0.024 * transfer - 0.011 * breath;
+    T.px = shift * 0.115; T.pz = -0.025 + 0.012 * breath;
+    T.feet = [[-(hx + 0.065), 0, -0.085 * side], [hx + 0.065, 0, 0.085 * side]];
+    T.pole = 0.28;
+    T.torso = [0.038 - 0.025 * breath, 0.11 * shift + 0.11 * follow, 0.066 * shift];
+    T.head = [0.02 + 0.018 * swing + 0.12 * nod - 0.06 * look,
+      focus - 0.09 * shift + 0.31 * look, -0.11 * shift + 0.09 * look];
+    T.arms = [[0.045 + 0.11 * shift + 0.052 * swing, 0.09, -0.27 - 0.06 * shift - 0.028 * breath],
+      [0.045 - 0.11 * shift + 0.042 * swing, -0.09, 0.27 - 0.06 * shift + 0.028 * breath]];
+    T.elbow = [0.29 + 0.12 * shift + 0.05 * swing, 0.29 - 0.12 * shift + 0.05 * swing];
+
+    // Anticipation, action and a softer recovery. Lead with the shoulder and
+    // let the forearm trail it. Keep the hand outside the oversized head.
+    if (!intro || intro > 2.4) return;
+    const dip = pulse(intro, 0, 0.21, 0.24, 0.57);
+    const lift = pulse(intro, 0.2, 0.63, 1.55, 2.18);
+    const bend = pulse(intro, 0.29, 0.69, 1.63, 2.36);
+    T.drop += 0.047 * dip;
+    T.head[0] += 0.09 * dip - 0.05 * lift;
+    if (gesture === 'wave') {
+      const wave = Math.sin((intro - 0.6) * 11) * pulse(intro, 0.52, 0.77, 1.41, 1.73);
+      T.torso[2] -= 0.095 * lift;
+      T.head[2] -= 0.085 * bend;
+      T.torso[1] -= 0.21 * lift;
+      T.head[1] += 0.16 * bend;
+      lerpArr(T.arms[0], [-1.63, 0.07, -1.33], lift);
+      T.elbow[0] += (1.12 + 0.32 * wave - T.elbow[0]) * bend;
+      T.arms[1][2] += 0.2 * lift;
+    } else if (gesture === 'glide') {
+      // Spread both arms below Leaf's long curls.
+      T.head[2] += 0.1 * bend;
+      T.arms[0][2] -= 1.06 * lift;
+      T.arms[1][2] += 0.92 * bend;
+      T.arms[0][0] -= 0.32 * bend;
+      T.arms[1][0] -= 0.32 * lift;
+    } else if (gesture === 'pump') {
+      const punch = pulse(intro, 0.32, 0.56, 0.64, 1.06);
+      T.torso[1] -= 0.12 * lift;
+      T.arms[0][0] -= 0.86 * lift + 0.36 * punch;
+      T.arms[0][2] -= 0.38 * lift;
+      T.elbow[0] += 1.52 * bend;
+      T.arms[1][0] += 0.4 * lift;
+    } else if (gesture === 'bow') {
+      const bow = pulse(intro, 0.24, 0.68, 0.88, 1.58);
+      T.torso[0] += 0.14 * bow;
+      T.head[0] += 0.18 * bow;
+      T.drop += 0.04 * bow;
+      T.arms[0][0] -= 0.3 * bow;
+      T.arms[1][0] -= 0.3 * bow;
+    } else {   // Mira taps out a beat
+      const groove = Math.sin(intro * 7.5) * lift;
+      T.drop += 0.032 * (lift + groove);
+      T.torso[2] += 0.1 * groove;
+      T.head[2] += 0.12 * groove;
+      T.arms[0][2] -= 0.51 * lift + 0.26 * groove;
+      T.arms[1][2] += 0.51 * lift - 0.26 * groove;
+      T.elbow[0] += 0.6 * bend;
+      T.elbow[1] += 0.6 * bend;
+    }
+  }
+
   // Whole-body poses on the jointed skeleton (both code-built and Blender racers). Feet are placed by IK, so knees
   // really bend; distances are in leg lengths (Lg) so one set of numbers fits every body. Targets ease in, so switching
   // pose blends instead of snapping.
@@ -822,19 +921,104 @@
   //   run:   sprinting (p.runT = seconds into the run)
   //   jump:  leaping onto the board (p.jumpK 0..1), knees tucked, landing in the riding stance
   const RIDE_FEET = [[-0.28, -0.2], [0.28, 0.22]];   // [x, z] of the right (back) and left (front) foot, in Lg
+
+  // Animation-only signals. A short trailing speed average picks up acceleration
+  // without differentiating noisy 15 Hz network packets or requiring new inputs.
+  function rideMotion(a, p, dt) {
+    const ease = 1 - Math.exp(-10 * dt);
+    const speed = Math.max(0, p.speed);
+    if (a.speedAvg == null) {
+      a.speedAvg = speed;
+      a.drive = a.slide = a.air = a.impact = a.sinceLand = a.landingSpeed = 0;
+      a.flightVy = 0;
+    }
+    a.speedAvg += (speed - a.speedAvg) * (1 - Math.exp(-6 * dt));
+    const push = smooth01(0, 7, speed - a.speedAvg);
+    const boost = Math.min(1, p.stage * 0.32 + (p.turbo ? 0.75 : 0));
+    a.drive += (Math.min(1, push * 0.72 + boost) - a.drive) * ease;
+    a.slide += (p.drift - a.slide) * ease;
+    // Seed from the synced clock, then animate between packets at render rate.
+    if (p.drift) a.driftAge = a.driftDir === p.drift ? a.driftAge + dt : p.driftTime || 0;
+    a.driftDir = p.drift;
+    // Look into the turn before the hips catch up. Countersteering trims a
+    // drift without flipping the rider to the opposite edge of the board.
+    const turn = p.drift ? 0.9 * p.drift + 0.26 * p.steer : p.steer;
+    a.look = turn * (p.hit ? 1 : 0.18 + 0.82 * smooth01(0, 38, Math.abs(p.speed)));
+    a.leanV += ((a.look - a.lean) * 105 - a.leanV * 14) * dt;
+    a.lean += a.leanV * dt;
+
+    // vy is already zero on the landing frame. Remember the incoming speed
+    // and compress once, including for a remote racer who just touched down.
+    if (p.air) {
+      a.impact = 0;
+      a.flightVy = p.vy || 0;
+      a.hitAir = p.hit;
+      a.landingSpeed = p.falling ? 0 : p.hit ? 10 : Math.max(0, -a.flightVy);
+    } else if (a.landingSpeed > 0) {
+      a.impact = smooth01(0, 18, a.landingSpeed);
+      a.landingSpeed = 0;
+      a.sinceLand = 0;
+    }
+    a.sinceLand += dt;
+    a.air += ((p.air ? 1 : 0) - a.air) * (1 - Math.exp(-16 * dt));
+    const load = Math.abs(a.lean) * 0.35 + Math.abs(a.slide) * 0.45 + a.drive * 0.46;
+    a.crouch += (Math.min(1, load) - a.crouch) * ease;
+  }
+
+  function rideTargets(T, p, a) {
+    const air = a.air, ground = 1 - air;
+    const slide = Math.abs(a.slide), drive = a.drive * ground * (1 - slide * 0.55);
+    const lean = a.lean * (1 - air * 0.48);
+    const pace = Math.min(1, Math.abs(p.speed) / 90);
+    // Fade out the last airborne pose, not a fresh apex tuck at vy = 0.
+    const flight = a.hitAir ? 0 : air;
+    const rise = flight * smooth01(0, 15, a.flightVy), descend = flight * smooth01(0, 13, -a.flightVy);
+    const tuck = flight - rise - descend;
+    const flail = air - flight;
+    const land = a.impact * (pulse(a.sinceLand, 0, 0.07, 0.12, 0.3) - 0.22 * pulse(a.sinceLand, 0.29, 0.38, 0.42, 0.58));
+    const load = p.ramp ? 0.12 : 0;
+    // The board hops for the first quarter second of a drift. Unweight it
+    // briefly, then sink into the edge as it comes back down.
+    const entry = p.drift ? a.driftAge : 0;
+    const hop = pulse(entry, 0, 0.08, 0.12, 0.22);
+    const catchEdge = pulse(entry, 0.16, 0.23, 0.28, 0.5);
+    const ripple = Math.sin(p.time * 6.3) * pace * ground;
+    // Push off the lip, fold the knees near the apex, reach for the road
+    // and absorb the impact through the joints. Feet stay fixed on the deck.
+    const squat = 0.21 + 0.08 * pace + 0.17 * a.crouch + load + 0.014 * ripple - 0.08 * hop + 0.095 * catchEdge;
+    T.drop = Math.min(0.61, ground * squat + air * 0.17 + 0.29 * tuck + 0.15 * flail + 0.24 * land);
+    T.px = 0.14 * lean;
+    T.pz = -0.08 - 0.065 * slide + 0.065 * drive - 0.11 * land - 0.06 * tuck;
+    T.feet = RIDE_FEET.map(([x, z]) => [x, 0, z]);
+    T.pole = 0.38 + 0.22 * slide + 0.13 * tuck;
+    // Shoulders counter-rotate as the board slews sideways. Hold the gaze
+    // closer to the horizon than the chest, including on steep descents.
+    const pitch = 0.19 + 0.13 * pace + 0.3 * drive + 0.11 * slide + load
+      + 0.19 * tuck - 0.16 * descend + 0.16 * land + 0.014 * ripple;
+    T.torso = [pitch, -0.16 + 0.23 * lean - 0.41 * a.slide, -0.26 * lean - 0.08 * a.slide * catchEdge];
+    T.head = [0.045 - 0.78 * pitch + 0.18 * rise - 0.21 * descend,
+      -0.09 + 0.27 * a.look - 0.11 * a.slide, 0.18 * lean];
+
+    // Sweep both arms back under power. Lower the inside hand through a
+    // carve and open the outside arm, then fan both out before touchdown.
+    const balance = 0.065 * Math.sin(p.time * 4.2) * pace + 0.022 * a.leanV;
+    T.arms = []; T.elbow = [];
+    for (const s of [-1, 1]) {
+      const inside = Math.max(0, s * lean), outside = Math.max(0, -s * lean);
+      const sweep = 0.16 + 0.69 * drive + 0.36 * outside - 0.88 * inside
+        - 0.22 * descend + 0.14 * rise - 0.14 * s + 0.05 * ripple;
+      const spread = 0.84 + 0.18 * pace - 0.36 * drive + 0.46 * outside
+        - 0.45 * inside + 0.44 * air + 0.46 * flail + 0.22 * descend - 0.21 * tuck + 0.16 * land + 0.2 * hop - s * balance;
+      T.arms.push([sweep, -s * 0.12, s * Math.max(0.32, Math.min(1.82, spread))]);
+      T.elbow.push(0.32 + 0.27 * drive + 0.22 * inside + 0.55 * tuck + 0.23 * land + 0.06 * s);
+    }
+  }
+
   function poseTargets(m, p, a, mode) {
     const R = m.rig, leg0 = R.legs[0], Lg = leg0.a + leg0.b, hx = Math.abs(leg0.thigh.position.x) / Lg;
-    const t = p.time, c = a.crouch, lean = a.lean, T = { Lg };
-    const Lt = Math.max(lean, 0), Rt = Math.max(-lean, 0);   // left / right turn amounts
+    const T = { Lg };
     if (mode === 'stand') {
-      const br = Math.sin(t * 1.7), sw = Math.sin(t * 0.6);
-      T.drop = 0.025 + 0.006 * br; T.px = sw * 0.035; T.pz = 0;
-      T.feet = [[-(hx + 0.03), 0, -0.04], [hx + 0.03, 0, 0.04]];
-      T.pole = 0.2;
-      T.torso = [0.03 + br * 0.015, Math.sin(t * 0.37) * 0.1, -sw * 0.04];
-      T.head = [0.02, Math.sin(t * 0.45) * 0.3, sw * 0.05];
-      T.arms = [[0.05 * br, 0, -0.2 - 0.02 * br], [0.05 * br, 0, 0.2 + 0.02 * br]];
-      T.elbow = [0.18, 0.18];
+      standTargets(m, p, T, hx);
     } else if (mode === 'run') {
       const ph = p.runT * Math.PI * 2 * 2.6;
       T.feet = [-1, 1].map(s => { const q = ph + (s > 0 ? 0 : Math.PI); return [s * hx, Math.max(0, Math.cos(q)) * 0.32, Math.sin(q) * 0.38]; });
@@ -854,19 +1038,7 @@
       T.head = [-0.15, 0, 0];
       T.arms = [[-0.4, 0, -1.2 - 0.6 * tuck], [-0.4, 0, 1.2 + 0.6 * tuck]];
       T.elbow = [0.5, 0.5];
-    } else {   // ride
-      T.drop = 0.3 + 0.14 * c + 0.1 * a.air; T.px = lean * 0.08; T.pz = -0.1;   // squat, sitting back over the heels
-      T.feet = RIDE_FEET.map(([x, z]) => [x, 0, z]);
-      T.pole = 0.45;
-      T.torso = [0.3 + 0.15 * c + p.stage * 0.05, lean * 0.3, -lean * 0.3];   // chest forward over the knees
-      T.head = [-0.2 - 0.08 * c, lean * 0.3, -lean * 0.12];   // eyes up the track
-      // inner arm reaches forward and down toward the board, outer arm swings out and back for balance
-      // (kept below shoulder height so the big head never hides it)
-      const bob = Math.sin(t * 5) * 0.05, up = a.air * 0.9;
-      T.arms = [[-Rt * 0.8 + Lt * 0.6 + up * 0.3, 0, -1.05 + Rt * 0.55 - Lt * 0.45 - up - bob],
-        [-Lt * 0.8 + Rt * 0.6 + up * 0.3, 0, 1.05 - Lt * 0.55 + Rt * 0.45 + up + bob]];
-      T.elbow = [0.35 + c * 0.25 + Rt * 0.3, 0.35 + c * 0.25 + Lt * 0.3];
-    }
+    } else rideTargets(T, p, a);
     return T;
   }
   const lerpArr = (o, t, k) => { for (let i = 0; i < t.length; i++) { if (Array.isArray(t[i])) lerpArr(o[i], t[i], k); else o[i] += (t[i] - o[i]) * k; } };
@@ -892,18 +1064,13 @@
     R.fores.forEach((f, i) => { f.rotation.x = -elbow[i]; });
   }
 
-  // Procedural riding pose. p: { dt, steer (-1..1, + = left), drift (-1/0/1), stage, speed, time, mode, runT, jumpK }
+  // Procedural riding pose. p: { dt, steer (-1..1, + = left), drift (-1/0/1), stage, speed, time, mode, runT, jumpK,
+  //   turbo, driftTime, ramp, air, vy (vertical speed), hit, falling }
   // mode: 'ride' (default), 'stand', 'run' or 'jump' (see poseTargets).
   // Springs give a small overshoot when the rider snaps from one turn into another.
   PB.animateRider = function (m, p) {
     const a = m.anim, dt = Math.min(p.dt, 0.05);
-    const target = Math.max(-1.4, Math.min(1.4, p.steer + p.drift * 0.5));
-    a.leanV += ((target - a.lean) * 90 - a.leanV * 12) * dt;
-    a.lean += a.leanV * dt;
-    a.air = (a.air || 0) + ((p.air || 0) - (a.air || 0)) * Math.min(1, 10 * dt);   // airborne: tuck and throw arms up
-    const crouchT = Math.min(1, Math.abs(a.lean) * 0.55 + Math.abs(p.drift) * 0.6 + p.stage * 0.12 + a.air * 0.8);
-    a.crouch += (crouchT - a.crouch) * Math.min(1, 8 * dt);
-    const L = Math.max(a.lean, 0), R = Math.max(-a.lean, 0);   // left / right turn amounts
+    rideMotion(a, p, dt);
 
     if (m.rig) { poseBody(m, p, a, p.mode || 'ride', dt); if (m.rig.retarget) applyRetarget(m.rig); }
     else {   // a model without legs to bend: squash the legs to crouch, as before
@@ -911,27 +1078,36 @@
       m.upper.position.y = m.hipY * (1 - a.crouch * 0.32);
       m.upper.rotation.set(0.12 * a.crouch + p.stage * 0.05, a.lean * 0.3, -a.lean * 0.3);
       m.head.rotation.set(-0.08 * a.crouch, a.lean * 0.3, -a.lean * 0.12);
+      const L = Math.max(a.lean, 0), R = Math.max(-a.lean, 0);
       const bob = Math.sin(p.time * 5) * 0.05;
       const up = a.air * 0.9;
       m.arms[1].rotation.set(-L * 0.8 + R * 0.6 + up * 0.3, 0, 1.05 - L * 0.55 + R * 0.45 + up + bob);    // character's left arm (+X)
       m.arms[0].rotation.set(-R * 0.8 + L * 0.6 + up * 0.3, 0, -1.05 + R * 0.55 - L * 0.45 - up - bob);   // character's right arm (-X)
     }
-    // board carves on its edge
-    m.board.rotation.z = -a.lean * 0.1;
-
-    // blink every few seconds (now and then a quick double blink); eyes squeeze shut while airborne
+    // Keep eyes on the landing during a normal jump. Hits still squeeze them shut.
+    const standing = p.mode === 'stand';
     if (m.face) {
+      const intro = standing && m.idle.wink && m.face.makeWink ? greetingTime(p.time * m.idle.pace, p) : 0;
+      const wink = intro >= 0.84 && intro < 1.23;
+      // A single extra texture only for a waving Nova in the showroom.
+      if (wink && !m.face.wink) {
+        m.face.wink = m.face.makeWink();
+        m.face.mat.userData.maps.push(m.face.wink);
+      }
+      if (intro > 0.28 && intro < 1.23) a.blink = Math.max(a.blink, 0.8);
       a.blink -= dt;
       if (a.blink < -0.11) a.blink = Math.random() < 0.2 ? 0.16 : 1.8 + Math.random() * 3.5;
-      const shut = a.blink < 0 || a.air > 0.6;
-      const map = shut ? m.face.shut : m.face.open;
+      const shut = a.blink < 0 || (p.hit && a.air > 0.6);
+      const map = wink ? m.face.wink : shut ? m.face.shut : m.face.open;
       if (m.face.mat.map !== map) m.face.mat.map = map;
     }
 
-    // hair: flung outward by the turn (with lag), streams back in the wind
-    a.swayV += ((-a.lean * 0.65 - a.leanV * 0.02 - a.sway) * 50 - a.swayV * 4.5) * dt;
+    // In the showroom a head tilt pulls the hair off vertical. Let the same
+    // springs that handle race turns bring the tips back under their roots.
+    const tilt = standing ? m.upper.rotation.z + m.head.rotation.z : 0;
+    a.swayV += ((-a.lean * 0.65 - a.leanV * 0.02 - tilt * 0.6 - a.sway) * 50 - a.swayV * 4.5) * dt;
     a.sway += a.swayV * dt;
-    const wind = Math.min(Math.abs(p.speed) / 110, 1) * 0.55 + p.stage * 0.12;
+    const wind = Math.min(Math.abs(p.speed) / 110, 1) * 0.55 + p.stage * 0.1 + 0.18 * a.drive;
     for (const h of m.hair) {
       const flutter = Math.sin(p.time * 13 + h.side * 2) * 0.06 * wind;
       h.g.rotation.z = h.z + (a.sway + flutter) * h.w;
@@ -959,7 +1135,7 @@
     if (m.braids) for (const b of m.braids) {
       const amp = b.amp || 1, ph = (b.phase || 0) + b.side;
       // flung outward through a turn, harder the faster you go, with an extra whip while the turn changes
-      const side = (-a.lean * (0.55 + pace * 0.35) - a.leanV * 0.045) * amp;
+      const side = (-a.lean * (0.55 + pace * 0.35) - a.leanV * 0.045 - tilt * 0.65) * amp;
       const back = (wind * 0.75 + a.air * 0.6 + Math.abs(a.lean) * pace * 0.15) * amp;   // streams back at speed, lifts in the air
       const n = b.segs.length;
       b.segs.forEach((sg, i) => {
@@ -1010,14 +1186,14 @@
   const FACE_LAYOUT = { eyeX: 0.32, eyeY: -0.42, eyeRX: 0.145, eyeRY: 0.17, browY: -0.13, browIn: 0.15, browOut: 0.46,
     mouthY: -0.76, mouthW: 0.075, blushX: 0.43, blushY: -0.67 };
   PB.FACE_BOX = FACE_BOX; PB.FACE_LAYOUT = FACE_LAYOUT;
-  PB.paintFaceDecal = function (def, closed, L) {
+  PB.paintFaceDecal = function (def, expression, L) {
     L = Object.assign({}, FACE_LAYOUT, L || {});
     const W = 1024, H = Math.round(W * (FACE_BOX.y0 - FACE_BOX.y1) / (FACE_BOX.x1 - FACE_BOX.x0));
     const k = W / (FACE_BOX.x1 - FACE_BOX.x0);   // px per unit (same both ways)
     const P = (x, y) => [(x - FACE_BOX.x0) * k, (FACE_BOX.y0 - y) * k];
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d');
-    drawAnimeFace(x, def, closed, {
+    drawAnimeFace(x, def, expression, {
       eye: s => { const [cx, cy] = P(s * L.eyeX, L.eyeY); return { cx, cy, rx: L.eyeRX * k, ry: L.eyeRY * k }; },
       brow: s => [...P(s * L.browIn, L.browY - 0.02), ...P(s * (L.browIn + L.browOut) / 2, L.browY + 0.03), ...P(s * L.browOut, L.browY - 0.04)],
       blush: s => P(s * L.blushX, L.blushY),
@@ -1640,8 +1816,11 @@
     let faceMesh = null;
     src.traverse(o => { if (!faceMesh && o.isMesh && /^Face/i.test(o.name)) faceMesh = o; });
     if (!faceMesh) { const f = src.getObjectByName('Face'); if (f) f.traverse(o => { if (!faceMesh && o.isMesh) faceMesh = o; }); }
+    // Leaf's decal has a generic mesh name. Keep its original painted artwork.
+    const unnamedDecal = !faceMesh;
+    if (unnamedDecal) head.traverse(o => { if (o.isMesh && o.material.name === 'FaceMat' && o.material.map) faceMesh = o; });
     if (faceMesh) {
-      const artImg = [faceMesh.name, faceMesh.parent && faceMesh.parent.name].some(n => /^FaceArt/i.test(n || '')) &&
+      const artImg = (unnamedDecal || [faceMesh.name, faceMesh.parent && faceMesh.parent.name].some(n => /^FaceArt/i.test(n || ''))) &&
         faceMesh.material && faceMesh.material.map && faceMesh.material.map.image;
       // models/<id>-blink.png, when there is one, is that same face texture drawn with the eyes closed
       const { open, shut } = !artImg ? { open: PB.paintFaceDecal(def, false), shut: PB.paintFaceDecal(def, true) }
@@ -1649,7 +1828,7 @@
       const mat = new THREE.MeshBasicMaterial({ map: open, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       mat.userData.maps = [open, shut];
       faceMesh.material = mat; faceMesh.castShadow = false; faceMesh.renderOrder = 2;
-      head.userData.face = { mat, open, shut };
+      head.userData.face = { mat, open, shut, makeWink: artImg ? null : () => PB.paintFaceDecal(def, 'wink') };
     }
     if (mixamo && !head.userData.face) head.userData.face = autoBlink(head, def);   // eyes painted into the face texture
     if (def.neonGlow && mixamo) {   // the glow is for the outfit: not the face (its eyes would shine through the lids) or hair
@@ -1869,7 +2048,7 @@
       riderHome: r.rider.position.clone(), riderYaw: r.rider.rotation.y,   // where the rider stands on the board
       hipY: r.hipY == null ? HIP_Y : r.hipY,
       board: board.group, flames: board.flames, hover: board.hover, shield,
-      face: r.head.userData.face || null,
+      face: r.head.userData.face || null, idle: IDLES[def.id] || IDLES.nova,
       anim: { lean: 0, leanV: 0, crouch: 0, sway: 0, swayV: 0, air: 0, blink: 0.5 + Math.random() * 3 } };
   };
 
@@ -1904,7 +2083,7 @@
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         mats.forEach(m => {
           if (m.map) m.map.dispose(); if (m.emissiveMap && m.emissiveMap !== m.map) m.emissiveMap.dispose();
-          (m.userData.maps || []).forEach(t => t && t.isTexture && t.dispose());   // e.g. the face's blink frame
+          (m.userData.maps || []).forEach(t => t && t !== m.map && t.isTexture && t.dispose());   // inactive face frames
           m.dispose();
         });
       }

@@ -14,12 +14,34 @@
   }
   if (window.matchMedia('(pointer: coarse)').matches) activate();
   window.addEventListener('touchstart', activate, { passive: true });
-  // a real keyboard press hands control back to the keyboard
+  // Track active pointers even if the browser refuses pointer capture. An up
+  // outside the control, a cancel and a capture loss can all end the same press.
+  const pointers = new Map();
+  function release({ pointerId }) {
+    const finish = pointers.get(pointerId);
+    if (!finish) return;
+    pointers.delete(pointerId);
+    finish();
+  }
+  function resetControls() {
+    for (const finish of pointers.values()) finish();
+    pointers.clear();
+  }
+  // A pointer ID may be reused after a missed release outside the window.
+  window.addEventListener('pointerdown', release, true);
+  window.addEventListener('pointerup', release, true);
+  window.addEventListener('pointercancel', release, true);
+  window.addEventListener('blur', resetControls);
+  window.addEventListener('pagehide', resetControls);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) resetControls(); });
+
+  // Release touch keys before the game's keydown handler sets the physical key.
   window.addEventListener('keydown', e => {
     if (!T.active || e.repeat || e.code === 'Unidentified') return;
     if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;   // typing a name on the on-screen keyboard
+    resetControls();
     T.active = false; document.body.classList.remove('touch'); input.setTouchMode(false);
-  });
+  }, true);
 
   // keep receiving a finger's events after it slides off the control (some browsers refuse for odd pointers)
   const capture = (el, id) => { try { el.setPointerCapture(id); } catch (e) { /* events still arrive while over the element */ } };
@@ -31,6 +53,9 @@
   zone.addEventListener('pointerdown', e => {
     if (stickId !== null) return;
     stickId = e.pointerId; capture(zone, e.pointerId);
+    pointers.set(stickId, () => {
+      stickId = null; base.classList.remove('on'); input.setSteer(null);
+    });
     ox = e.clientX; oy = e.clientY;
     const r = zone.getBoundingClientRect();   // stick is positioned inside the zone
     base.style.left = (ox - r.left) + 'px'; base.style.top = (oy - r.top) + 'px';
@@ -43,24 +68,25 @@
     knob.style.transform = `translate(calc(-50% + ${dx}px),-50%)`;
     input.setSteer(-dx / RANGE);   // drag left = steer left (+1)
   });
-  const endStick = e => {
-    if (e.pointerId !== stickId) return;
-    stickId = null; base.classList.remove('on'); input.setSteer(null);
-  };
-  zone.addEventListener('pointerup', endStick);
-  zone.addEventListener('pointercancel', endStick);
+  zone.addEventListener('lostpointercapture', release);
 
   // ---------- buttons ----------
   document.querySelectorAll('#touch-ui [data-hold], #touch-ui [data-tap]').forEach(b => {
     const hold = b.dataset.hold, tap = b.dataset.tap;
+    let fingers = 0;
     b.addEventListener('pointerdown', e => {
-      e.preventDefault(); capture(b, e.pointerId); b.classList.add('down');
-      if (hold) input.hold(hold, true);
+      e.preventDefault(); capture(b, e.pointerId);
+      fingers++;
+      pointers.set(e.pointerId, () => {
+        if (--fingers) return;
+        b.classList.remove('down');
+        if (hold) input.hold(hold, false);
+      });
+      b.classList.add('down');
+      if (hold && fingers === 1) input.hold(hold, true);
       if (tap) input.tap(tap);
     });
-    const up = () => { b.classList.remove('down'); if (hold) input.hold(hold, false); };
-    b.addEventListener('pointerup', up);
-    b.addEventListener('pointercancel', up);
+    b.addEventListener('lostpointercapture', release);
   });
   // no long-press menus, text selection or double-tap zoom on the controls
   $('touch-ui').addEventListener('contextmenu', e => e.preventDefault());

@@ -192,3 +192,5 @@ exports.enabled = enabled;
 exports.json = json;
 exports.userFrom = userFrom;
 exports.readBody = readBody;
+exports.PRODUCTS = PRODUCTS;     // read by test/cosmetic.test.js
+exports.GEM_ITEMS = GEM_ITEMS;

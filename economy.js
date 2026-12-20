@@ -130,6 +130,14 @@ function raceReward(s, { place, diff, online, stats }) {
 exports.grantOnline = (userId, { place, diff, stats }) =>
   update(userId, s => raceReward(s, { place, diff, online: true, stats }), 'online')
     .then(({ s, extra }) => ({ reward: extra, save: snapshot(s) }));
+// the tutorial finished without skipping (profile.js has already made sure this account is paid only once)
+exports.grantTutorial = userId =>
+  update(userId, s => {
+    const { coins, xp } = R.TUTORIAL_REWARD, tierBefore = R.tierOf(s.pass.xp);
+    s.coins += coins;
+    s.pass.xp = Math.min(R.MAX_XP, s.pass.xp + xp);
+    return { coins, xp, tierBefore, tierAfter: R.tierOf(s.pass.xp) };
+  }, 'tutorial').then(({ s, extra }) => ({ reward: extra, save: snapshot(s) }));
 // the skins a signed-in player may show to others online
 exports.ownedSkins = async userId => {
   const { s } = await update(userId, null);
@@ -206,10 +214,12 @@ async function route(req, res, url) {
       const d = s.daily, now = Date.now();
       if (d.soloAt && now - d.soloAt < SOLO_MIN_GAP_MS) throw new ApiError(429, 'too soon');
       d.soloAt = now;
-      if (b.boss) {   // the Boss Stage pays the winner's coins and no Pass XP
+      if (b.boss) {   // the Boss Stage pays the winner's coins, no race XP, and counts for the daily Boss mission
         const coins = Math.min(R.raceCoins(1, diff, false), Math.max(0, SOLO_DAY_COINS - (d.soloCoins || 0)));
-        d.soloCoins = (d.soloCoins || 0) + coins; s.coins += coins;
-        return { reward: { coins, xp: 0, passCoins: 0, completed: [], tierBefore: R.tierOf(s.pass.xp), tierAfter: R.tierOf(s.pass.xp) } };
+        const pass = R.passRecordBoss(s.pass);
+        d.soloCoins = (d.soloCoins || 0) + coins; s.coins += coins + pass.coins;
+        return { reward: { coins, xp: pass.xp, passCoins: pass.coins, completed: pass.completed, tierBefore: pass.tierBefore, tierAfter: pass.tierAfter,
+          capped: coins < R.raceCoins(1, diff, false) } };
       }
       return { reward: raceReward(s, { place, diff, online: false, stats: b.stats }) };
     }, b.boss ? 'boss' : 'solo'));

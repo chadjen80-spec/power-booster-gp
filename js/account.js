@@ -27,7 +27,16 @@
     const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
     if (error) throw error;
   };
-  acc.logout = () => sb.auth.signOut();
+  // signing out also forgets "play as guest", so the welcome screen asks again
+  acc.logout = () => { setMode(null); return sb.auth.signOut(); };
+
+  // how this device plays: signed in, or as a guest (progress kept in this browser only, no buying: js/game.js)
+  const MODE_KEY = 'pb-mode';
+  function setMode(m) { try { if (m) localStorage.setItem(MODE_KEY, m); else localStorage.removeItem(MODE_KEY); } catch (e) { /* storage off */ } }
+  acc.playAsGuest = () => setMode('guest');
+  acc.choseGuest = () => { try { return localStorage.getItem(MODE_KEY) === 'guest'; } catch (e) { return false; } };
+  // a guest on a server with accounts: top-ups and purchases are locked until they sign in
+  acc.isGuest = () => acc.enabled && !acc.user;
 
   acc.ready = (async () => {
     if (PB.isApp || !location.protocol.startsWith('http')) return;   // the app would need its own sign-in redirect

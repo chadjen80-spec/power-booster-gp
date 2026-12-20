@@ -21,6 +21,9 @@ const { RaceGuard } = require('./raceguard');
 const RULES = require('./js/rules');
 const trackai = require('./trackai');
 const metrics = require('./metrics');
+const workforce = require('./workforce');
+const lobbyBots = require('./lobbybots');
+const profile = require('./profile');
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
@@ -36,9 +39,11 @@ const PUBLIC = new Set(['index.html', 'css', 'js', 'icons', 'models', 'manifest.
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
   if (url.startsWith('/api/ranked/')) { ranked.handle(req, res, url); return; }
+  if (url === '/api/profile' || url.startsWith('/api/profile/')) { profile.handle(req, res, url); return; }   // racer name, country (profile.js)
   if (/^\/api\/(save|shop|pass|race)(\/|$)/.test(url)) { economy.handle(req, res, url); return; }   // coins, skins, Pass
   if (url.startsWith('/api/track/')) { trackai.handle(req, res, url); return; }   // AI Track Designer (trackai.js)
   if (url === '/metrics' || url === '/api/event' || url === '/api/metrics') { metrics.handle(req, res, url); return; }   // playtest numbers (docs/METRICS.md)
+  if (url.startsWith('/api/workforce/')) { workforce.handle(req, res, url); return; }   // docs/WORKFORCE.md
   if (url.startsWith('/api/')) { payments.handle(req, res, url); return; }
   const rel = path.normalize(url === '/' ? 'index.html' : url.replace(/^\/+/, ''));
   const file = path.join(ROOT, rel);
@@ -78,7 +83,16 @@ const LAN = Object.values(os.networkInterfaces()).flat().filter(a => a && a.fami
 
 function roomInfo(room) {
   return { t: 'room', code: room.code, host: room.host, racing: room.racing, track: room.track, diff: room.diff, items: room.items !== false, lan: LAN,
-    players: room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, tune: room.ranked ? null : p.tune || null })) };
+    mode: room.mode || null,
+    players: room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, tune: room.ranked ? null : p.tune || null }))
+      .concat((room.fakes || []).map(f => ({ id: f.id, name: f.name, char: f.char, skin: f.skin, tune: null }))) };
+}
+// the rooms anyone may join from the room list: waiting for friends, not private, not Ranked
+function roomList() {
+  return [...rooms.values()].filter(r => r.public && !r.ranked && r.players.length < MAX_PLAYERS).slice(0, 30).map(r => {
+    const host = r.players.find(p => p.id === r.host);
+    return { code: r.code, name: host ? host.name : '', n: r.players.length + (r.fakes ? r.fakes.length : 0), track: r.track, racing: r.racing };
+  });
 }
 function cleanName(n) { return String(n || '').replace(/[<>&"]/g, '').trim().slice(0, 14) || 'Player'; }
 function cleanChar(c) { return CHAR_IDS.includes(c) ? c : CHAR_IDS[0]; }
@@ -148,6 +162,8 @@ function startRace(room) {
   room.racing = true;
   // Ranked races use every racer's own stats; other rooms race with the tuning each player sent (already checked)
   const grid = room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, tier: p.tier, bot: false, tune: room.ranked ? null : p.tune || null }));
+  // a room's lobby bots race under their own names, and more like them fill the grid (lobbybots.js); Ranked bots stay plain
+  if (room.fakes) grid.push(...lobbyBots.grid(room, room.players, CHAR_IDS));
   const free = CHAR_IDS.filter(c => !grid.some(g => g.char === c));
   let b = 0;
   while (grid.length < MAX_PLAYERS) {
@@ -201,7 +217,7 @@ const MIN_LAP_MS = 15000;        // no real lap is faster than this
 const QUEUE_WAIT_MS = 20000;
 const FINISH_GRACE_MS = 90000;   // after the first player finishes, the rest have this long
 const RACE_MAX_MS = 8 * 60000;
-const queue = [];                // { ws, user, icon, name, char, skin, since }
+const queue = [];                // { ws, user, icon, name, share, char, skin, since }
 
 function sendQueue() {
   const wait = queue.length ? Math.max(0, Math.ceil((queue[0].since + QUEUE_WAIT_MS - Date.now()) / 1000)) : 0;
@@ -224,7 +240,7 @@ function startRanked(entries) {
     send(q.ws, { t: 'welcome', you: q.ws.id });
   }
   room.ranked = { start: Date.now() + COUNTDOWN_MS, firstFinish: 0, done: false, humans: entries.length,
-    players: Object.fromEntries(entries.map(q => [q.ws.id, { ws: q.ws, userId: q.user.id, name: q.name, lap: 0, lapAt: 0, finished: false, out: null }])) };
+    players: Object.fromEntries(entries.map(q => [q.ws.id, { ws: q.ws, userId: q.user.id, name: q.name, share: q.share, lap: 0, lapAt: 0, finished: false, out: null }])) };
   for (const q of entries) q.ws.user = q.user;   // signed in: rewards go to this account
   broadcast(room, roomInfo(room));
   startRace(room);
@@ -266,7 +282,7 @@ function checkRanked(room) {
   rk.done = true;
   const order = ps.filter(p => p.finished).sort((a, b) => a.at - b.at)
     .concat(ps.filter(p => !p.finished).sort((a, b) => b.lap - a.lap || a.lapAt - b.lapAt));
-  const results = order.map((p, i) => ({ userId: p.userId, name: p.name, place: i + 1, humans: rk.humans, reason: p.out }));
+  const results = order.map((p, i) => ({ userId: p.userId, name: p.name, share: p.share, place: i + 1, humans: rk.humans, reason: p.out }));
   ranked.saveRace(results).then(out => {
     order.forEach((p, i) => { if (p.ws.room === room) send(p.ws, Object.assign({ t: 'rankedResult', place: i + 1, humans: rk.humans, out: p.out }, out[p.userId])); });
   }).catch(e => {
@@ -316,7 +332,12 @@ async function onMessage(ws, m) {
       const player = await newPlayer(ws, m);
       unqueue(ws);
       leave(ws);
+      // mode 'bots': a private room that bots fill at once; 'friends': listed in the room list, bots come in slowly
       const r = { code: makeCode(), host: ws.id, players: [], racing: false, track: 0, diff: 1 };
+      if (m.mode === 'bots' || m.mode === 'friends') {
+        lobbyBots.init(r, m.mode, Date.now());
+        r.public = r.mode === 'friends' && m.public !== false;
+      }
       rooms.set(r.code, r);
       r.players.push(player);
       ws.room = r;
@@ -333,6 +354,8 @@ async function onMessage(ws, m) {
       if (r.racing) { send(ws, { t: 'error', msg: 'ห้องนี้กำลังแข่งอยู่ รอจบรอบก่อน' }); return; }
       unqueue(ws);
       leave(ws);
+      if (!rooms.has(r.code)) { send(ws, { t: 'error', msg: 'ไม่พบห้องนี้' }); return; }   // it closed while we waited
+      lobbyBots.makeSpace(r);   // a lobby bot gives up its place to a real player
       r.players.push(player);
       ws.room = r;
       send(ws, { t: 'welcome', you: ws.id });
@@ -367,6 +390,7 @@ async function onMessage(ws, m) {
     case 'end': {   // host returns everyone to the lobby
       if (!room || room.ranked || room.host !== ws.id) return;
       room.racing = false;
+      lobbyBots.afterRace(room, Date.now());
       broadcast(room, { t: 'lobby' });
       broadcast(room, roomInfo(room));
       break;
@@ -411,6 +435,7 @@ async function onMessage(ws, m) {
     }
     case 'rankedQueue': {
       if (!ranked.enabled) { send(ws, { t: 'error', msg: 'Ranked ยังไม่เปิดบนเซิร์ฟเวอร์นี้' }); return; }
+      if (ranked.seasonOver()) { send(ws, { t: 'error', msg: `Ranked ซีซัน ${ranked.SEASON} จบแล้ว รอซีซันใหม่` }); return; }
       const req = ws.queueReq = (ws.queueReq || 0) + 1;   // a later leaveQueue cancels this request
       // not awaited: a leaveQueue sent meanwhile must still be handled
       supabase.userFromToken(String(m.token || '')).then(async user => {
@@ -419,13 +444,15 @@ async function onMessage(ws, m) {
         if (inRankedRace(user.id)) { send(ws, { t: 'error', msg: 'บัญชีนี้กำลังแข่ง Ranked อยู่ในอีกหน้าจอ' }); return; }
         if (!(ws.user && ws.user.id === user.id)) ws.owned = null;
         ws.user = user;
-        const [icon, skin] = await Promise.all([ranked.iconOf(user.id), cleanSkin(ws, m.skin)]);
+        // the leaderboard name is the player's profile name when they have one (profile.js)
+        const [icon, skin, prof] = await Promise.all([ranked.iconOf(user.id), cleanSkin(ws, m.skin), profile.nameOf(user.id)]);
         if (req !== ws.queueReq || ws.readyState !== 1) return;
         leave(ws);
         // one queue spot per account: a second tab takes over from the first
         for (const q of queue.filter(q => q.user.id === user.id && q.ws !== ws)) { unqueue(q.ws); send(q.ws, { t: 'queue', n: 0, replaced: true }); }
         unqueue(ws);
-        queue.push({ ws, user, icon, name: cleanName(m.name), char: cleanChar(m.char), skin, since: Date.now() });
+        // share: the player ticked "show my name in the game's posts" (off unless they said yes)
+        queue.push({ ws, user, icon, name: cleanName(prof ? prof.name : m.name), share: m.share === true, char: cleanChar(m.char), skin, since: Date.now() });
         sendQueue();
       }).catch(e => { console.error('[ranked] queue', e); send(ws, { t: 'error', msg: 'เข้าคิวไม่สำเร็จ ลองใหม่อีกครั้ง' }); });
       break;
@@ -437,8 +464,36 @@ async function onMessage(ws, m) {
     case 'leave':
       leave(ws);
       break;
+    case 'list':   // the room list (lobby screen)
+      send(ws, { t: 'rooms', rooms: roomList() });
+      break;
   }
 }
+
+// lobby bots come in and leave (lobbybots.js)
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) if (lobbyBots.tick(room, now, CHAR_IDS)) broadcast(room, roomInfo(room));
+}, 250);
+
+// Render stops the server with SIGTERM on every deploy and when the free plan puts it to sleep. Rooms, the Ranked
+// queue and races in progress live only in this process, so they end here: tell every player before closing.
+// A Ranked race that has not finished saves no RP (results are only saved once everyone is done).
+let stopping = false;
+function shutdown(sig) {
+  if (stopping) return;
+  stopping = true;
+  const live = [...rooms.values()].filter(r => r.ranked && !r.ranked.done).length;
+  console.log(`[server] ${sig}: closing ${rooms.size} rooms (${live} unfinished Ranked races, no RP saved), ${queue.length} in the Ranked queue`);
+  for (const ws of wss.clients) send(ws, { t: 'serverRestart' });
+  setTimeout(() => {
+    for (const ws of wss.clients) ws.close(1012, 'server restart');
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  }, 500);
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 server.listen(PORT, () => {
   console.log(`Power Booster GP server running (accounts/Ranked ${supabase.enabled ? 'on' : 'off'}, payments ${payments.enabled ? 'on' : 'off'}: see docs/PAYMENTS.md)`);

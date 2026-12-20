@@ -55,6 +55,15 @@
       if (res.coins) PB.shop.guestAdd({ coins: res.coins });
       return res;
     },
+    // the Boss Stage won as a guest: the daily Boss mission (its coins paid at once)
+    guestRecordBoss() {
+      const res = R.passRecordBoss(guest);
+      persist();
+      if (res.coins) PB.shop.guestAdd({ coins: res.coins });
+      return res;
+    },
+    // XP from elsewhere (the tutorial reward, js/profile.js)
+    guestAddXp(xp) { guest.xp = Math.min(R.MAX_XP, guest.xp + xp); persist(); },
     guestSave: () => guest,
     setAccount(p) { account = p ? R.passClean(p) : null; },
   };
