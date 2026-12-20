@@ -13,9 +13,20 @@
       m.uniforms ? m.uuid : ''].join('|');   // shader materials only merge with themselves
   }
 
+  // Interleaved attributes (some GLB models store position/normal/uv in one shared buffer) can't be merged:
+  // copy them out into plain arrays first
+  function plain(a) {
+    if (!a.isInterleavedBufferAttribute) return a;
+    const n = a.count, size = a.itemSize, arr = new Float32Array(n * size);
+    const get = ['getX', 'getY', 'getZ', 'getW'];
+    for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) arr[i * size + k] = a[get[k]](i);
+    return new THREE.BufferAttribute(arr, size);
+  }
+
   // Bring a geometry into a common format (non-indexed, position/normal/uv only) so it can be merged
   function normalize(geo, matrix) {
     let g = geo.clone();
+    for (const name of Object.keys(g.attributes)) g.setAttribute(name, plain(g.attributes[name]));
     g.applyMatrix4(matrix);
     if (g.index) g = g.toNonIndexed();
     if (!g.attributes.normal) g.computeVertexNormals();

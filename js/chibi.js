@@ -5,28 +5,33 @@
 
   // lashes: winged upper lashes (girls); mark: cheek sticker
   PB.CHARACTERS = [
-    { id: 'nova', bangs: 'blunt', ult: 'thruster', name: 'Nova', title: 'ไอดอลไซเบอร์', skin: 0xffeee6, hair: 0x9cd2ff, hairTip: 0xd8b8ff, eyes: 0x8a4dff, lashes: true,
+    { id: 'nova', art: 'icons/art/nova.webp', artFace: [300, 210, 300], bangs: 'blunt', ult: 'thruster', name: 'Nova', title: 'ไอดอลไซเบอร์', skin: 0xffeee6, hair: 0x9cd2ff, hairTip: 0xd8b8ff, eyes: 0x8a4dff, lashes: true,
       style: 'braids', acc: 'catears', shirt: 0xe0207a, pants: 0x2a1730, shoes: 0xe6ecf5, accent: 0x22ffd2,
       board: 0x1b2730, boardAccent: 0x22ffcc, flame: 0x66ffee, stats: { speed: 4, accel: 3, handling: 4 } },
-    { id: 'blaze', bangs: 'spiky', ult: 'flame', name: 'Blaze', title: 'นักซิ่งเปลวไฟ', skin: 0xffeadc, hair: 0xff6a1a, eyes: 0x2f7dff,
+    // Blaze and Sunny swapped models: Blaze wears models/sunny.glb and Sunny models/blaze.glb
+    { id: 'blaze', file: 'sunny', art: 'icons/art/blaze.webp', artFace: [300, 210, 300], bangs: 'spiky', ult: 'flame', name: 'Blaze', title: 'นักซิ่งเปลวไฟ', skin: 0xffeadc, hair: 0xff6a1a, eyes: 0xff7a1a,
       style: 'spiky', acc: 'none', shirt: 0xffffff, pants: 0x2b3f8c, shoes: 0x222222, accent: 0xe02020,
       board: 0xd23a2a, boardAccent: 0xffd23a, flame: 0xff9a2a, stats: { speed: 5, accel: 3, handling: 2 } },
-    { id: 'frost', bangs: 'parted', ult: 'ice', name: 'Frost', title: 'อัศวินน้ำแข็ง', skin: 0xfff0e6, hair: 0xe8eef5, eyes: 0x3aa0ff,
+    { id: 'frost', art: 'icons/art/frost.webp', artFace: [300, 210, 300], bangs: 'parted', ult: 'ice', name: 'Frost', title: 'อัศวินน้ำแข็ง', skin: 0xfff0e6, hair: 0xe8eef5, eyes: 0x3aa0ff,
       style: 'short', acc: 'none', shirt: 0xfff2a8, pants: 0xf5f5f5, shoes: 0x3aa0ff, accent: 0xffd23a,
       board: 0xbfe8ff, boardAccent: 0x3aa0ff, flame: 0x9ad8ff, stats: { speed: 3, accel: 4, handling: 4 } },
-    { id: 'leaf', bangs: 'side', ult: 'glide', name: 'Leaf', title: 'ภูตแห่งป่า', skin: 0xffeee2, hair: 0x8fd14f, eyes: 0x3fbf5a, lashes: true,
+    { id: 'leaf', art: 'icons/art/leaf.webp', artFace: [300, 210, 300], bangs: 'side', ult: 'glide', name: 'Leaf', title: 'ภูตแห่งป่า', skin: 0xffeee2, hair: 0x8fd14f, eyes: 0x3fbf5a, lashes: true,
       style: 'long', acc: 'none', skirt: true, shirt: 0xf2e3b0, pants: 0x5c7a3a, shoes: 0x8a6a3a, accent: 0xd6ff5a,
       board: 0x2f8f4f, boardAccent: 0xd6ff5a, flame: 0xb8ff6a, stats: { speed: 3, accel: 5, handling: 3 } },
-    { id: 'ruby', bangs: 'soft', ult: 'lightning', name: 'Ruby', title: 'จอมเวทแดง', skin: 0xffeadc, hair: 0xd92a2a, eyes: 0x2aa04a, lashes: true,
+    { id: 'ruby', art: 'icons/art/ruby.webp', artFace: [300, 210, 300], bangs: 'soft', ult: 'lightning', name: 'Ruby', title: 'จอมเวทแดง', skin: 0xffeadc, hair: 0xd92a2a, eyes: 0x2aa04a, lashes: true,
       style: 'ponytail', acc: 'none', skirt: true, shirt: 0xa01818, pants: 0x5a1010, shoes: 0x3a1a10, accent: 0xffc04a,
       board: 0x8a1a2a, boardAccent: 0xffc04a, flame: 0xff5a3a, stats: { speed: 4, accel: 4, handling: 3 } },
-    { id: 'dusk', bangs: 'swept', ult: 'veil', name: 'Dusk', title: 'ปีศาจรัตติกาล', skin: 0xb07a55, hair: 0x1a1a24, eyes: 0xffb020,
-      style: 'spiky', acc: 'horns', wings: true, shirt: 0x1c1f3a, pants: 0x111322, shoes: 0x2a2a3a, accent: 0x4a9aff,
-      board: 0x14141c, boardAccent: 0x4a9aff, flame: 0x6a8aff, stats: { speed: 5, accel: 2, handling: 3 } },
-    { id: 'sky', bangs: 'wispy', ult: 'storm', name: 'Sky', title: 'ดีเจสายลม', skin: 0xfff4f0, hair: 0x6fe0f2, eyes: 0x2a7aff, lashes: true, mark: 'heart',
+    // Neon (was "Dusk"): the id stays 'dusk' so saved progress and online play keep working; his model is models/dusk.glb
+    { id: 'dusk', scale: 1.25, art: 'icons/art/dusk.webp', artFace: [300, 210, 300], bangs: 'swept', ult: 'veil', name: 'Neon', title: 'เงานีออน', skin: 0xfedbc3, hair: 0x1a1a24, eyes: 0xb060ff,
+      style: 'spiky', acc: 'horns', wings: true, shirt: 0x14141f, pants: 0x0c0c14, shoes: 0x1a1a26, accent: 0xff2bd6,
+      // black cyber-surfer look: magenta and cyan neon on black, pink-violet jets
+      board: 0x0c0c14, boardAccent: 0xff2bd6, boardAccent2: 0x22e6ff, flame: 0xc04dff, neonGlow: 1.6, stats: { speed: 5, accel: 2, handling: 3 } },
+    // Mira (was "Sky"): the id stays 'sky' so saved progress and online play keep working; her model is models/mira.glb
+    { id: 'sky', file: 'mira', art: 'icons/art/mira.webp', artFace: [300, 210, 300], bangs: 'wispy', ult: 'storm', name: 'Mira', title: 'ดีเจสายลม', skin: 0xfff4f0, hair: 0x6fe0f2, eyes: 0x2a7aff, lashes: true, mark: 'heart',
       style: 'lowtails', acc: 'headphones', skirt: true, shirt: 0xf26a8a, pants: 0xf26a8a, shoes: 0x2a4aaa, accent: 0xffffff,
-      board: 0x2a4aaa, boardAccent: 0x6fe0f2, flame: 0x6affff, stats: { speed: 3, accel: 3, handling: 5 } },
-    { id: 'sunny', bangs: 'sweptL', ult: 'radiant', name: 'Sunny', title: 'เด็กหนุ่มสดใส', skin: 0xffeadc, hair: 0xffd66a, eyes: 0xf0b030,
+      // black board with a cyan centre stripe, pink side stripes and rim, blue-pink jets (as in her artwork)
+      board: 0x0c0c14, boardAccent: 0x22e6ff, boardAccent2: 0xff4fc8, flame: 0x8a9cff, stats: { speed: 3, accel: 3, handling: 5 } },
+    { id: 'sunny', file: 'blaze', art: 'icons/art/sunny.webp', artFace: [300, 210, 300], bangs: 'sweptL', ult: 'radiant', name: 'Sunny', title: 'เด็กหนุ่มสดใส', skin: 0xffeadc, hair: 0xffd66a, eyes: 0xf0b030,
       style: 'short', acc: 'ahoge', shirt: 0xf0f0f0, pants: 0x6a4a2a, shoes: 0x3a2a1a, accent: 0x3a8aff,
       board: 0xffa83a, boardAccent: 0xffffff, flame: 0xffe06a, stats: { speed: 4, accel: 4, handling: 3 } },
   ];
@@ -186,17 +191,22 @@
   const FACE = { phiStart: Math.PI / 2 - 1.05, phiLen: 2.1, thetaStart: 1.0, thetaLen: 1.55 };   // reaches down to the chin
   function ellipse(x, cx, cy, rx, ry) { x.beginPath(); x.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); }
   // One anime face for every racer (code-built heads and Blender "Face" layers alike): big glossy eyes with a thick lash
-  // line and a flick at the outer corner, tapered brows, a small smile, blush with hatch strokes. closed = the blink frame.
+  // line and a flick at the outer corner, tapered brows, a small smile, blush with hatch strokes.
+  // expression: true for a blink, 'wink' for a one-eyed smile, otherwise neutral.
   // G holds where things go on the canvas, in pixels: eye(s) -> {cx, cy, rx, ry}, brow(s) -> [x0, y0, xm, ym, x1, y1],
   // blush(s) -> [x, y], mouth -> [x, y, halfWidth], nose -> [x, y] or null, browColor. s = -1 is the character's right (screen left).
-  function drawAnimeFace(x, def, closed, G) {
+  function drawAnimeFace(x, def, expression, G) {
     const ec = new THREE.Color(def.eyes), hex = col => '#' + col.getHexString();
     const deep = hex(ec.clone().multiplyScalar(0.28)), mid = hex(ec.clone().multiplyScalar(0.75)), light = hex(ec.clone().lerp(new THREE.Color(1, 1, 1), 0.35));
     const lash = '#3a1e16';
     x.lineCap = 'round'; x.lineJoin = 'round';
     for (const s of [-1, 1]) {
       const { cx, cy, rx, ry } = G.eye(s);
-      if (closed) {
+      if (expression === 'wink' && s < 0) {
+        x.strokeStyle = lash; x.lineWidth = ry * 0.18;
+        x.beginPath(); x.moveTo(cx - rx, cy + ry * 0.24);
+        x.quadraticCurveTo(cx, cy - ry * 0.58, cx + rx, cy + ry * 0.14); x.stroke();
+      } else if (expression === true) {
         // lids shut: a soft downward curve with lashes along it and the flick at the outer corner
         x.strokeStyle = lash; x.lineWidth = ry * 0.16;
         x.beginPath(); x.ellipse(cx, cy + ry * 0.05, rx * 1.02, ry * 0.42, 0, Math.PI * 0.08, Math.PI * 0.92); x.stroke();
@@ -249,16 +259,21 @@
     // small smile
     const [mx, my, mw] = G.mouth;
     x.strokeStyle = '#5a2a20'; x.lineWidth = mw * 0.12;
-    x.beginPath(); x.moveTo(mx - mw, my - mw * 0.12); x.quadraticCurveTo(mx, my + mw * 0.42, mx + mw, my - mw * 0.12); x.stroke();
+    x.beginPath(); x.moveTo(mx - mw, my - mw * 0.12); x.quadraticCurveTo(mx, my + mw * 0.42, mx + mw, my - mw * 0.12);
+    if (expression === 'wink') {
+      x.bezierCurveTo(mx + mw * 0.7, my + mw * 1.4, mx - mw * 0.7, my + mw * 1.4, mx - mw, my - mw * 0.12);
+      x.fillStyle = '#f5758c'; x.fill();
+    }
+    x.stroke();
   }
 
   // code-built heads: the face is painted on a sphere patch (FACE) over the front of the head, 512 px across;
   // 1 px = the same angle both ways, so the patch is 378 px tall. Proportions follow Blaze's sculpted head.
-  function faceTexture(def, closed) {
+  function faceTexture(def, expression) {
     const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * FACE.thetaLen / FACE.phiLen);
     const x = c.getContext('2d');
     const C = 256, ry = 58;
-    drawAnimeFace(x, def, closed, {
+    drawAnimeFace(x, def, expression, {
       eye: s => ({ cx: C + s * 100, cy: 186, rx: 50, ry }),
       brow: s => [C + s * 48, 108, C + s * 96, 94, C + s * 146, 112],
       blush: s => [C + s * 148, 268],
@@ -266,7 +281,7 @@
       nose: [C, 256],
       browColor: '#' + new THREE.Color(def.hair).multiplyScalar(0.5).getHexString(),
     });
-    if (def.mark === 'heart') {   // Sky's cheek sticker
+    if (def.mark === 'heart') {   // Mira's cheek sticker
       x.fillStyle = '#e8304a';
       const hx = C + 158, hy = 262;
       x.beginPath(); x.moveTo(hx, hy + 12);
@@ -314,7 +329,7 @@
     const face = new THREE.Mesh(
       new THREE.SphereGeometry(HEAD_R + 0.006, 40, 20, FACE.phiStart, FACE.phiLen, FACE.thetaStart, FACE.thetaLen), faceMat);
     head.add(face);
-    head.userData.face = { mat: faceMat, open, shut };   // animateRider swaps the map to blink
+    head.userData.face = { mat: faceMat, open, shut, makeWink: () => faceTexture(def, 'wink') };
     // little ears
     for (const s of [-1, 1]) { const e = mesh(sphere(1, 12, 10), skinM, s * 0.88, -0.05, 0.02, head); e.scale.set(0.1, 0.17, 0.12); }
 
@@ -644,11 +659,13 @@
     const deck = mesh(geo, toon(def.board), 0, 0.07, 0, g);
     deck.rotation.x = Math.PI / 2; // nose -> +Z, top face at y ~ 0.13
     // neon stripes
-    const stripeM = basic(def.boardAccent);
+    // (boardAccent2, if set, is a second neon colour for the side stripes, rim and engine rings)
+    const accent2 = def.boardAccent2 || def.boardAccent;
+    const stripeM = basic(def.boardAccent), stripe2M = basic(accent2);
     mesh(new THREE.BoxGeometry(0.12, 0.03, 3.4), stripeM, 0, 0.14, 0.1, g, false);
-    for (const x of [-0.45, 0.45]) mesh(new THREE.BoxGeometry(0.06, 0.03, 2.2), stripeM, x, 0.14, -0.4, g, false);
+    for (const x of [-0.45, 0.45]) mesh(new THREE.BoxGeometry(0.06, 0.03, 2.2), stripe2M, x, 0.14, -0.4, g, false);
     // rim light
-    const rim = mesh(new THREE.TorusGeometry(1, 0.03, 4, 40), glow(def.boardAccent, 0.8), 0, -0.02, 0.1, g, false);
+    const rim = mesh(new THREE.TorusGeometry(1, 0.03, 4, 40), glow(accent2, 0.8), 0, -0.02, 0.1, g, false);
     rim.rotation.x = Math.PI / 2; rim.scale.set(0.74, 2.15, 1);
 
     // twin jet engines
@@ -656,7 +673,7 @@
     for (const x of [-0.4, 0.4]) {
       const eng = mesh(new THREE.CylinderGeometry(0.22, 0.27, 0.8, 14), engM, x, 0.05, -1.75, g);
       eng.rotation.x = Math.PI / 2;
-      mesh(new THREE.TorusGeometry(0.24, 0.05, 6, 16), basic(def.boardAccent), x, 0.05, -2.15, g, false);
+      mesh(new THREE.TorusGeometry(0.24, 0.05, 6, 16), stripe2M, x, 0.05, -2.15, g, false);
       const outer = mesh(new THREE.ConeGeometry(0.22, 1.4, 12, 1, true), glow(def.flame, 0.75), x, 0.05, -2.85, g, false);
       outer.rotation.x = -Math.PI / 2;
       const core = mesh(new THREE.ConeGeometry(0.11, 0.9, 10, 1, true), glow(0xffffff, 0.9), x, 0.05, -2.6, g, false);
@@ -806,6 +823,95 @@
     leg.shin.quaternion.copy(leg.thigh.quaternion).invert().multiply(IK.q);
   }
 
+  // Showroom choreography. One clock per selection, in seconds. Leave time between
+  // actions for the rider to settle and hold eye contact with the player.
+  const IDLES = {
+    nova:  { gesture: 'wave', pace: 1,    side: 1, wink: true },
+    blaze: { gesture: 'pump', pace: 1.1,  side: -1 },
+    frost: { gesture: 'bow',  pace: 0.82, side: 1 },
+    leaf:  { gesture: 'glide', pace: 0.86, side: -1 },
+    ruby:  { gesture: 'pump', pace: 0.96, side: 1 },
+    dusk:  { gesture: 'bow',  pace: 0.94, side: -1 },
+    sky:   { gesture: 'beat', pace: 1.04, side: 1 },   // Mira's saved id
+    sunny: { gesture: 'wave', pace: 1.12, side: 1 },
+  };
+  // Ease into a pose, hold, then release. Endpoints have zero velocity.
+  const pulse = (t, start, peak, hold, end) => smooth01(start, peak, t) * smooth01(end, hold, t);
+  const greetingTime = (t, p) => p.greet === false ? 0 : t % 24;
+  function standTargets(m, p, T, hx) {
+    const { gesture, pace, side } = m.idle;
+    const t = p.time * pace, beat = t % 12, intro = greetingTime(t, p);
+    const breath = Math.sin(t * 1.82 + 0.22 * Math.sin(t * 0.8));
+    const shift = side * (0.8 - 1.8 * pulse(beat, 2.6, 3.85, 6.9, 8.45));
+    const transfer = 1 - shift * shift;   // soften the knees as the hips cross the board
+    const look = side * (pulse(beat, 3.55, 4.08, 5.12, 5.75) - 0.68 * pulse(beat, 8.5, 8.94, 9.45, 10.2));
+    const follow = side * (pulse(beat, 3.74, 4.36, 5.2, 6) - 0.68 * pulse(beat, 8.68, 9.2, 9.55, 10.4));
+    // Track a shallow turn of the showroom, but let the player inspect the profile and back.
+    const yaw = m.root.rotation.y;
+    const focus = -0.58 * Math.sin(yaw) * smooth01(0, 0.8, Math.cos(yaw));
+    const nod = pulse(beat, 5.78, 6.04, 6.1, 6.52);
+    const swing = Math.sin(t * 1.82 - 0.6);
+    T.drop = 0.042 + 0.024 * transfer - 0.011 * breath;
+    T.px = shift * 0.115; T.pz = -0.025 + 0.012 * breath;
+    T.feet = [[-(hx + 0.065), 0, -0.085 * side], [hx + 0.065, 0, 0.085 * side]];
+    T.pole = 0.28;
+    T.torso = [0.038 - 0.025 * breath, 0.11 * shift + 0.11 * follow, 0.066 * shift];
+    T.head = [0.02 + 0.018 * swing + 0.12 * nod - 0.06 * look,
+      focus - 0.09 * shift + 0.31 * look, -0.11 * shift + 0.09 * look];
+    T.arms = [[0.045 + 0.11 * shift + 0.052 * swing, 0.09, -0.27 - 0.06 * shift - 0.028 * breath],
+      [0.045 - 0.11 * shift + 0.042 * swing, -0.09, 0.27 - 0.06 * shift + 0.028 * breath]];
+    T.elbow = [0.29 + 0.12 * shift + 0.05 * swing, 0.29 - 0.12 * shift + 0.05 * swing];
+
+    // Anticipation, action and a softer recovery. Lead with the shoulder and
+    // let the forearm trail it. Keep the hand outside the oversized head.
+    if (!intro || intro > 2.4) return;
+    const dip = pulse(intro, 0, 0.21, 0.24, 0.57);
+    const lift = pulse(intro, 0.2, 0.63, 1.55, 2.18);
+    const bend = pulse(intro, 0.29, 0.69, 1.63, 2.36);
+    T.drop += 0.047 * dip;
+    T.head[0] += 0.09 * dip - 0.05 * lift;
+    if (gesture === 'wave') {
+      const wave = Math.sin((intro - 0.6) * 11) * pulse(intro, 0.52, 0.77, 1.41, 1.73);
+      T.torso[2] -= 0.095 * lift;
+      T.head[2] -= 0.085 * bend;
+      T.torso[1] -= 0.21 * lift;
+      T.head[1] += 0.16 * bend;
+      lerpArr(T.arms[0], [-1.63, 0.07, -1.33], lift);
+      T.elbow[0] += (1.12 + 0.32 * wave - T.elbow[0]) * bend;
+      T.arms[1][2] += 0.2 * lift;
+    } else if (gesture === 'glide') {
+      // Spread both arms below Leaf's long curls.
+      T.head[2] += 0.1 * bend;
+      T.arms[0][2] -= 1.06 * lift;
+      T.arms[1][2] += 0.92 * bend;
+      T.arms[0][0] -= 0.32 * bend;
+      T.arms[1][0] -= 0.32 * lift;
+    } else if (gesture === 'pump') {
+      const punch = pulse(intro, 0.32, 0.56, 0.64, 1.06);
+      T.torso[1] -= 0.12 * lift;
+      T.arms[0][0] -= 0.86 * lift + 0.36 * punch;
+      T.arms[0][2] -= 0.38 * lift;
+      T.elbow[0] += 1.52 * bend;
+      T.arms[1][0] += 0.4 * lift;
+    } else if (gesture === 'bow') {
+      const bow = pulse(intro, 0.24, 0.68, 0.88, 1.58);
+      T.torso[0] += 0.14 * bow;
+      T.head[0] += 0.18 * bow;
+      T.drop += 0.04 * bow;
+      T.arms[0][0] -= 0.3 * bow;
+      T.arms[1][0] -= 0.3 * bow;
+    } else {   // Mira taps out a beat
+      const groove = Math.sin(intro * 7.5) * lift;
+      T.drop += 0.032 * (lift + groove);
+      T.torso[2] += 0.1 * groove;
+      T.head[2] += 0.12 * groove;
+      T.arms[0][2] -= 0.51 * lift + 0.26 * groove;
+      T.arms[1][2] += 0.51 * lift - 0.26 * groove;
+      T.elbow[0] += 0.6 * bend;
+      T.elbow[1] += 0.6 * bend;
+    }
+  }
+
   // Whole-body poses on the jointed skeleton (both code-built and Blender racers). Feet are placed by IK, so knees
   // really bend; distances are in leg lengths (Lg) so one set of numbers fits every body. Targets ease in, so switching
   // pose blends instead of snapping.
@@ -815,19 +921,104 @@
   //   run:   sprinting (p.runT = seconds into the run)
   //   jump:  leaping onto the board (p.jumpK 0..1), knees tucked, landing in the riding stance
   const RIDE_FEET = [[-0.28, -0.2], [0.28, 0.22]];   // [x, z] of the right (back) and left (front) foot, in Lg
+
+  // Animation-only signals. A short trailing speed average picks up acceleration
+  // without differentiating noisy 15 Hz network packets or requiring new inputs.
+  function rideMotion(a, p, dt) {
+    const ease = 1 - Math.exp(-10 * dt);
+    const speed = Math.max(0, p.speed);
+    if (a.speedAvg == null) {
+      a.speedAvg = speed;
+      a.drive = a.slide = a.air = a.impact = a.sinceLand = a.landingSpeed = 0;
+      a.flightVy = 0;
+    }
+    a.speedAvg += (speed - a.speedAvg) * (1 - Math.exp(-6 * dt));
+    const push = smooth01(0, 7, speed - a.speedAvg);
+    const boost = Math.min(1, p.stage * 0.32 + (p.turbo ? 0.75 : 0));
+    a.drive += (Math.min(1, push * 0.72 + boost) - a.drive) * ease;
+    a.slide += (p.drift - a.slide) * ease;
+    // Seed from the synced clock, then animate between packets at render rate.
+    if (p.drift) a.driftAge = a.driftDir === p.drift ? a.driftAge + dt : p.driftTime || 0;
+    a.driftDir = p.drift;
+    // Look into the turn before the hips catch up. Countersteering trims a
+    // drift without flipping the rider to the opposite edge of the board.
+    const turn = p.drift ? 0.9 * p.drift + 0.26 * p.steer : p.steer;
+    a.look = turn * (p.hit ? 1 : 0.18 + 0.82 * smooth01(0, 38, Math.abs(p.speed)));
+    a.leanV += ((a.look - a.lean) * 105 - a.leanV * 14) * dt;
+    a.lean += a.leanV * dt;
+
+    // vy is already zero on the landing frame. Remember the incoming speed
+    // and compress once, including for a remote racer who just touched down.
+    if (p.air) {
+      a.impact = 0;
+      a.flightVy = p.vy || 0;
+      a.hitAir = p.hit;
+      a.landingSpeed = p.falling ? 0 : p.hit ? 10 : Math.max(0, -a.flightVy);
+    } else if (a.landingSpeed > 0) {
+      a.impact = smooth01(0, 18, a.landingSpeed);
+      a.landingSpeed = 0;
+      a.sinceLand = 0;
+    }
+    a.sinceLand += dt;
+    a.air += ((p.air ? 1 : 0) - a.air) * (1 - Math.exp(-16 * dt));
+    const load = Math.abs(a.lean) * 0.35 + Math.abs(a.slide) * 0.45 + a.drive * 0.46;
+    a.crouch += (Math.min(1, load) - a.crouch) * ease;
+  }
+
+  function rideTargets(T, p, a) {
+    const air = a.air, ground = 1 - air;
+    const slide = Math.abs(a.slide), drive = a.drive * ground * (1 - slide * 0.55);
+    const lean = a.lean * (1 - air * 0.48);
+    const pace = Math.min(1, Math.abs(p.speed) / 90);
+    // Fade out the last airborne pose, not a fresh apex tuck at vy = 0.
+    const flight = a.hitAir ? 0 : air;
+    const rise = flight * smooth01(0, 15, a.flightVy), descend = flight * smooth01(0, 13, -a.flightVy);
+    const tuck = flight - rise - descend;
+    const flail = air - flight;
+    const land = a.impact * (pulse(a.sinceLand, 0, 0.07, 0.12, 0.3) - 0.22 * pulse(a.sinceLand, 0.29, 0.38, 0.42, 0.58));
+    const load = p.ramp ? 0.12 : 0;
+    // The board hops for the first quarter second of a drift. Unweight it
+    // briefly, then sink into the edge as it comes back down.
+    const entry = p.drift ? a.driftAge : 0;
+    const hop = pulse(entry, 0, 0.08, 0.12, 0.22);
+    const catchEdge = pulse(entry, 0.16, 0.23, 0.28, 0.5);
+    const ripple = Math.sin(p.time * 6.3) * pace * ground;
+    // Push off the lip, fold the knees near the apex, reach for the road
+    // and absorb the impact through the joints. Feet stay fixed on the deck.
+    const squat = 0.21 + 0.08 * pace + 0.17 * a.crouch + load + 0.014 * ripple - 0.08 * hop + 0.095 * catchEdge;
+    T.drop = Math.min(0.61, ground * squat + air * 0.17 + 0.29 * tuck + 0.15 * flail + 0.24 * land);
+    T.px = 0.14 * lean;
+    T.pz = -0.08 - 0.065 * slide + 0.065 * drive - 0.11 * land - 0.06 * tuck;
+    T.feet = RIDE_FEET.map(([x, z]) => [x, 0, z]);
+    T.pole = 0.38 + 0.22 * slide + 0.13 * tuck;
+    // Shoulders counter-rotate as the board slews sideways. Hold the gaze
+    // closer to the horizon than the chest, including on steep descents.
+    const pitch = 0.19 + 0.13 * pace + 0.3 * drive + 0.11 * slide + load
+      + 0.19 * tuck - 0.16 * descend + 0.16 * land + 0.014 * ripple;
+    T.torso = [pitch, -0.16 + 0.23 * lean - 0.41 * a.slide, -0.26 * lean - 0.08 * a.slide * catchEdge];
+    T.head = [0.045 - 0.78 * pitch + 0.18 * rise - 0.21 * descend,
+      -0.09 + 0.27 * a.look - 0.11 * a.slide, 0.18 * lean];
+
+    // Sweep both arms back under power. Lower the inside hand through a
+    // carve and open the outside arm, then fan both out before touchdown.
+    const balance = 0.065 * Math.sin(p.time * 4.2) * pace + 0.022 * a.leanV;
+    T.arms = []; T.elbow = [];
+    for (const s of [-1, 1]) {
+      const inside = Math.max(0, s * lean), outside = Math.max(0, -s * lean);
+      const sweep = 0.16 + 0.69 * drive + 0.36 * outside - 0.88 * inside
+        - 0.22 * descend + 0.14 * rise - 0.14 * s + 0.05 * ripple;
+      const spread = 0.84 + 0.18 * pace - 0.36 * drive + 0.46 * outside
+        - 0.45 * inside + 0.44 * air + 0.46 * flail + 0.22 * descend - 0.21 * tuck + 0.16 * land + 0.2 * hop - s * balance;
+      T.arms.push([sweep, -s * 0.12, s * Math.max(0.32, Math.min(1.82, spread))]);
+      T.elbow.push(0.32 + 0.27 * drive + 0.22 * inside + 0.55 * tuck + 0.23 * land + 0.06 * s);
+    }
+  }
+
   function poseTargets(m, p, a, mode) {
     const R = m.rig, leg0 = R.legs[0], Lg = leg0.a + leg0.b, hx = Math.abs(leg0.thigh.position.x) / Lg;
-    const t = p.time, c = a.crouch, lean = a.lean, T = { Lg };
-    const Lt = Math.max(lean, 0), Rt = Math.max(-lean, 0);   // left / right turn amounts
+    const T = { Lg };
     if (mode === 'stand') {
-      const br = Math.sin(t * 1.7), sw = Math.sin(t * 0.6);
-      T.drop = 0.025 + 0.006 * br; T.px = sw * 0.035; T.pz = 0;
-      T.feet = [[-(hx + 0.03), 0, -0.04], [hx + 0.03, 0, 0.04]];
-      T.pole = 0.2;
-      T.torso = [0.03 + br * 0.015, Math.sin(t * 0.37) * 0.1, -sw * 0.04];
-      T.head = [0.02, Math.sin(t * 0.45) * 0.3, sw * 0.05];
-      T.arms = [[0.05 * br, 0, -0.2 - 0.02 * br], [0.05 * br, 0, 0.2 + 0.02 * br]];
-      T.elbow = [0.18, 0.18];
+      standTargets(m, p, T, hx);
     } else if (mode === 'run') {
       const ph = p.runT * Math.PI * 2 * 2.6;
       T.feet = [-1, 1].map(s => { const q = ph + (s > 0 ? 0 : Math.PI); return [s * hx, Math.max(0, Math.cos(q)) * 0.32, Math.sin(q) * 0.38]; });
@@ -847,19 +1038,7 @@
       T.head = [-0.15, 0, 0];
       T.arms = [[-0.4, 0, -1.2 - 0.6 * tuck], [-0.4, 0, 1.2 + 0.6 * tuck]];
       T.elbow = [0.5, 0.5];
-    } else {   // ride
-      T.drop = 0.3 + 0.14 * c + 0.1 * a.air; T.px = lean * 0.08; T.pz = -0.1;   // squat, sitting back over the heels
-      T.feet = RIDE_FEET.map(([x, z]) => [x, 0, z]);
-      T.pole = 0.45;
-      T.torso = [0.3 + 0.15 * c + p.stage * 0.05, lean * 0.3, -lean * 0.3];   // chest forward over the knees
-      T.head = [-0.2 - 0.08 * c, lean * 0.3, -lean * 0.12];   // eyes up the track
-      // inner arm reaches forward and down toward the board, outer arm swings out and back for balance
-      // (kept below shoulder height so the big head never hides it)
-      const bob = Math.sin(t * 5) * 0.05, up = a.air * 0.9;
-      T.arms = [[-Rt * 0.8 + Lt * 0.6 + up * 0.3, 0, -1.05 + Rt * 0.55 - Lt * 0.45 - up - bob],
-        [-Lt * 0.8 + Rt * 0.6 + up * 0.3, 0, 1.05 - Lt * 0.55 + Rt * 0.45 + up + bob]];
-      T.elbow = [0.35 + c * 0.25 + Rt * 0.3, 0.35 + c * 0.25 + Lt * 0.3];
-    }
+    } else rideTargets(T, p, a);
     return T;
   }
   const lerpArr = (o, t, k) => { for (let i = 0; i < t.length; i++) { if (Array.isArray(t[i])) lerpArr(o[i], t[i], k); else o[i] += (t[i] - o[i]) * k; } };
@@ -885,18 +1064,13 @@
     R.fores.forEach((f, i) => { f.rotation.x = -elbow[i]; });
   }
 
-  // Procedural riding pose. p: { dt, steer (-1..1, + = left), drift (-1/0/1), stage, speed, time, mode, runT, jumpK }
+  // Procedural riding pose. p: { dt, steer (-1..1, + = left), drift (-1/0/1), stage, speed, time, mode, runT, jumpK,
+  //   turbo, driftTime, ramp, air, vy (vertical speed), hit, falling }
   // mode: 'ride' (default), 'stand', 'run' or 'jump' (see poseTargets).
   // Springs give a small overshoot when the rider snaps from one turn into another.
   PB.animateRider = function (m, p) {
     const a = m.anim, dt = Math.min(p.dt, 0.05);
-    const target = Math.max(-1.4, Math.min(1.4, p.steer + p.drift * 0.5));
-    a.leanV += ((target - a.lean) * 90 - a.leanV * 12) * dt;
-    a.lean += a.leanV * dt;
-    a.air = (a.air || 0) + ((p.air || 0) - (a.air || 0)) * Math.min(1, 10 * dt);   // airborne: tuck and throw arms up
-    const crouchT = Math.min(1, Math.abs(a.lean) * 0.55 + Math.abs(p.drift) * 0.6 + p.stage * 0.12 + a.air * 0.8);
-    a.crouch += (crouchT - a.crouch) * Math.min(1, 8 * dt);
-    const L = Math.max(a.lean, 0), R = Math.max(-a.lean, 0);   // left / right turn amounts
+    rideMotion(a, p, dt);
 
     if (m.rig) { poseBody(m, p, a, p.mode || 'ride', dt); if (m.rig.retarget) applyRetarget(m.rig); }
     else {   // a model without legs to bend: squash the legs to crouch, as before
@@ -904,27 +1078,36 @@
       m.upper.position.y = m.hipY * (1 - a.crouch * 0.32);
       m.upper.rotation.set(0.12 * a.crouch + p.stage * 0.05, a.lean * 0.3, -a.lean * 0.3);
       m.head.rotation.set(-0.08 * a.crouch, a.lean * 0.3, -a.lean * 0.12);
+      const L = Math.max(a.lean, 0), R = Math.max(-a.lean, 0);
       const bob = Math.sin(p.time * 5) * 0.05;
       const up = a.air * 0.9;
       m.arms[1].rotation.set(-L * 0.8 + R * 0.6 + up * 0.3, 0, 1.05 - L * 0.55 + R * 0.45 + up + bob);    // character's left arm (+X)
       m.arms[0].rotation.set(-R * 0.8 + L * 0.6 + up * 0.3, 0, -1.05 + R * 0.55 - L * 0.45 - up - bob);   // character's right arm (-X)
     }
-    // board carves on its edge
-    m.board.rotation.z = -a.lean * 0.1;
-
-    // blink every few seconds (now and then a quick double blink); eyes squeeze shut while airborne
+    // Keep eyes on the landing during a normal jump. Hits still squeeze them shut.
+    const standing = p.mode === 'stand';
     if (m.face) {
+      const intro = standing && m.idle.wink && m.face.makeWink ? greetingTime(p.time * m.idle.pace, p) : 0;
+      const wink = intro >= 0.84 && intro < 1.23;
+      // A single extra texture only for a waving Nova in the showroom.
+      if (wink && !m.face.wink) {
+        m.face.wink = m.face.makeWink();
+        m.face.mat.userData.maps.push(m.face.wink);
+      }
+      if (intro > 0.28 && intro < 1.23) a.blink = Math.max(a.blink, 0.8);
       a.blink -= dt;
       if (a.blink < -0.11) a.blink = Math.random() < 0.2 ? 0.16 : 1.8 + Math.random() * 3.5;
-      const shut = a.blink < 0 || a.air > 0.6;
-      const map = shut ? m.face.shut : m.face.open;
+      const shut = a.blink < 0 || (p.hit && a.air > 0.6);
+      const map = wink ? m.face.wink : shut ? m.face.shut : m.face.open;
       if (m.face.mat.map !== map) m.face.mat.map = map;
     }
 
-    // hair: flung outward by the turn (with lag), streams back in the wind
-    a.swayV += ((-a.lean * 0.65 - a.leanV * 0.02 - a.sway) * 50 - a.swayV * 4.5) * dt;
+    // In the showroom a head tilt pulls the hair off vertical. Let the same
+    // springs that handle race turns bring the tips back under their roots.
+    const tilt = standing ? m.upper.rotation.z + m.head.rotation.z : 0;
+    a.swayV += ((-a.lean * 0.65 - a.leanV * 0.02 - tilt * 0.6 - a.sway) * 50 - a.swayV * 4.5) * dt;
     a.sway += a.swayV * dt;
-    const wind = Math.min(Math.abs(p.speed) / 110, 1) * 0.55 + p.stage * 0.12;
+    const wind = Math.min(Math.abs(p.speed) / 110, 1) * 0.55 + p.stage * 0.1 + 0.18 * a.drive;
     for (const h of m.hair) {
       const flutter = Math.sin(p.time * 13 + h.side * 2) * 0.06 * wind;
       h.g.rotation.z = h.z + (a.sway + flutter) * h.w;
@@ -952,7 +1135,7 @@
     if (m.braids) for (const b of m.braids) {
       const amp = b.amp || 1, ph = (b.phase || 0) + b.side;
       // flung outward through a turn, harder the faster you go, with an extra whip while the turn changes
-      const side = (-a.lean * (0.55 + pace * 0.35) - a.leanV * 0.045) * amp;
+      const side = (-a.lean * (0.55 + pace * 0.35) - a.leanV * 0.045 - tilt * 0.65) * amp;
       const back = (wind * 0.75 + a.air * 0.6 + Math.abs(a.lean) * pace * 0.15) * amp;   // streams back at speed, lifts in the air
       const n = b.segs.length;
       b.segs.forEach((sg, i) => {
@@ -964,7 +1147,8 @@
         if (b.side && sg.az * b.side < -0.035) { sg.az = -0.035 * b.side; sg.vz = 0; }   // never swing in through the shoulder
         sg.vx += ((tx - sg.ax) * k - sg.vx * c) * dt; sg.ax += sg.vx * dt;
         if (sg.ax < -0.03) { sg.ax = -0.03; sg.vx = 0; }   // nor forward into the back
-        sg.g.rotation.z = sg.az; sg.g.rotation.x = sg.ax;
+        // chains of bones pointing up (spiky hair) bend the same way in the world with the opposite rotation
+        if (b.up) { sg.g.rotation.z = -sg.az; sg.g.rotation.x = -sg.ax; } else { sg.g.rotation.z = sg.az; sg.g.rotation.x = sg.ax; }
       });
     }
   };
@@ -981,10 +1165,16 @@
     let files = [];
     try { const res = await fetch('models/index.json', { cache: 'no-cache' }); if (res.ok) files = await res.json(); } catch (e) { /* offline or file:// */ }
     await Promise.all(PB.CHARACTERS.map(async def => {
-      const url = def.model || (files.includes(def.id + '.glb') ? `models/${def.id}.glb` : null);
+      const base = def.file || def.id;   // the model's file name, when it differs from the id (e.g. Mira: id 'sky')
+      const url = def.model || (files.includes(base + '.glb') ? `models/${base}.glb` : null);
       if (!url) return;   // no model for this character: keep the built-in chibi
       try { def._gltf = (await loader.loadAsync(url)).scene; }
       catch (e) { console.warn(`model ${url} could not be loaded, using the built-in chibi`, e); }
+      // models/<id>-blink.png: the face texture redrawn with the eyes closed, worn while blinking (see autoBlink)
+      if (def._gltf && files.includes(base + '-blink.png')) {
+        try { def._blinkImg = await new THREE.ImageLoader().loadAsync(`models/${base}-blink.png`); }
+        catch (e) { console.warn(`models/${base}-blink.png could not be loaded`, e); }
+      }
     }));
   };
 
@@ -996,14 +1186,14 @@
   const FACE_LAYOUT = { eyeX: 0.32, eyeY: -0.42, eyeRX: 0.145, eyeRY: 0.17, browY: -0.13, browIn: 0.15, browOut: 0.46,
     mouthY: -0.76, mouthW: 0.075, blushX: 0.43, blushY: -0.67 };
   PB.FACE_BOX = FACE_BOX; PB.FACE_LAYOUT = FACE_LAYOUT;
-  PB.paintFaceDecal = function (def, closed, L) {
+  PB.paintFaceDecal = function (def, expression, L) {
     L = Object.assign({}, FACE_LAYOUT, L || {});
     const W = 1024, H = Math.round(W * (FACE_BOX.y0 - FACE_BOX.y1) / (FACE_BOX.x1 - FACE_BOX.x0));
     const k = W / (FACE_BOX.x1 - FACE_BOX.x0);   // px per unit (same both ways)
     const P = (x, y) => [(x - FACE_BOX.x0) * k, (FACE_BOX.y0 - y) * k];
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d');
-    drawAnimeFace(x, def, closed, {
+    drawAnimeFace(x, def, expression, {
       eye: s => { const [cx, cy] = P(s * L.eyeX, L.eyeY); return { cx, cy, rx: L.eyeRX * k, ry: L.eyeRY * k }; },
       brow: s => [...P(s * L.browIn, L.browY - 0.02), ...P(s * (L.browIn + L.browOut) / 2, L.browY + 0.03), ...P(s * L.browOut, L.browY - 0.04)],
       blush: s => P(s * L.blushX, L.blushY),
@@ -1020,6 +1210,10 @@
   // A face mesh named "FaceArt" keeps the face painted in its own texture. Its blink frame is made from that picture:
   // each eye (the biggest patch of paint near where FACE_LAYOUT puts it, plus any specks inside it) is wiped, so the
   // head's skin shows through, and a closed lid is drawn across where it was.
+  function artTexture(img) {
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
+    const t = new THREE.CanvasTexture(c); t.flipY = false; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t;
+  }
   function faceArtFrames(img) {
     const W = img.width, H = img.height;
     const canvas = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
@@ -1155,6 +1349,343 @@
     retarget.hipsRest = rider.worldToLocal(retarget.hipsRest);
     return { legs: legsP, upper, head, arms, hipY: hips.y, rig: { pelvis, legs, fores, hip: hips.y, retarget } };
   }
+  // A Mixamo model split into parts (e.g. Tripo's Segment) has every part skinned. The hair is found as the part that
+  // rides the Head bone and reaches highest - there must also be another head part (the face) for this to apply - and is
+  // turned into an ordinary mesh under the Head bone named "Hair", so the usual hair rig makes it sway. The face part's
+  // centre is kept as the skull centre the hair rig measures from.
+  function splitMixamoHair(src, B) {
+    src.updateMatrixWorld(true);
+    const v = new V3(), parts = [];
+    src.traverse(o => {
+      if (!o.isSkinnedMesh) return;
+      const hi = o.skeleton.bones.indexOf(B.head);
+      if (hi < 0) return;
+      const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, p = g.attributes.position;
+      // (the attributes may be interleaved and normalised, so read them through getX..getW; r147 has no getComponent)
+      const I = [si.getX, si.getY, si.getZ, si.getW], W = [sw.getX, sw.getY, sw.getZ, sw.getW];
+      let onHead = 0;
+      for (let i = 0; i < p.count; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (I[k].call(si, i) === hi) w += W[k].call(sw, i);
+        if (w > 0.5) onHead++;
+      }
+      if (onHead < p.count * 0.85) return;
+      const box = new THREE.Box3();
+      for (let i = 0; i < p.count; i++) box.expandByPoint(o.boneTransform(i, v.fromBufferAttribute(p, i)).applyMatrix4(o.matrixWorld));
+      parts.push({ o, box });
+    });
+    if (parts.length < 2) return;
+    parts.sort((a, b) => b.box.max.y - a.box.max.y);
+    const hair = parts[0].o, toHead = new THREE.Matrix4().copy(B.head.matrixWorld).invert();
+    const geo = hair.geometry.clone(), p = geo.attributes.position, nr = geo.attributes.normal, w = new V3(), q = new V3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      // normals go through the same transform (as the step from the vertex to a point just along its normal), so the
+      // model's own smooth shading survives instead of being recomputed with hard edges at every UV seam
+      if (nr) { w.fromBufferAttribute(nr, i).multiplyScalar(0.01).add(v); hair.boneTransform(i, w).applyMatrix4(hair.matrixWorld).applyMatrix4(toHead); }
+      hair.boneTransform(i, v).applyMatrix4(hair.matrixWorld).applyMatrix4(toHead);
+      p.setXYZ(i, v.x, v.y, v.z);
+      if (nr) { q.subVectors(w, v).normalize(); nr.setXYZ(i, q.x, q.y, q.z); }
+    }
+    geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
+    if (!nr) geo.computeVertexNormals();
+    geo.computeBoundingBox(); geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, hair.material);
+    mesh.name = 'Hair'; mesh.userData.wig = true;   // a whole hairdo: the hair rig sways it, it never swings as one piece
+    B.head.add(mesh); hair.parent.remove(hair);
+    // the skull: the biggest of the other head parts (tiny bits such as a stray strand are skipped)
+    const skull = parts.slice(1).sort((a, b) => b.o.geometry.attributes.position.count - a.o.geometry.attributes.position.count)[0];
+    B.head.userData.skullCentre = skull.box.getCenter(new V3());
+    B.head.userData.facePart = skull.o;
+  }
+
+  // Spiky hair that stands up (nothing hangs below mid-head for rigHangingHair to swing): the hair beyond the skull is
+  // skinned to short chains rising from the skull centre, one per slice around the head, so the spikes lean back in the
+  // wind and are flung out through turns, the tips more than the roots.
+  function rigSpikyHair(head) {
+    let mesh = null;
+    head.children.forEach(o => { if (o.isMesh && !o.isSkinnedMesh && /^Hair/i.test(o.name)) mesh = o; });
+    if (!mesh || !head.userData.skullCentre) return null;
+    head.updateMatrixWorld(true);
+    const c = head.worldToLocal(head.userData.skullCentre.clone()), geo = mesh.geometry, p = geo.attributes.position, n = p.count, v = new V3();
+    let R = 0;
+    for (let i = 0; i < n; i++) R = Math.max(R, v.fromBufferAttribute(p, i).distanceTo(c));
+    if (!R) return null;
+    const K = 5, r0 = R * 0.55;   // slices around the head; nothing within r0 of the centre (the scalp) moves
+    const anchor = new THREE.Bone(); anchor.position.copy(c); head.add(anchor);
+    const bones = [anchor], chains = [];
+    for (let k = 0; k < K; k++) {
+      const a = new THREE.Bone(); a.position.copy(c); head.add(a);
+      const b = new THREE.Bone(); b.position.set(0, R * 0.45, 0); a.add(b);
+      bones.push(a, b);
+      chains.push({ side: 0, up: true, phase: k * 1.3, amp: 0.75, segs: [a, b].map(g => ({ g, ax: 0, az: 0, vx: 0, vz: 0 })) });
+    }
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      v.fromBufferAttribute(p, i).sub(c);
+      const d = v.length(), t = smooth01(r0, R * 0.85, d), u = smooth01(R * 0.7, R, d);
+      const s = ((Math.atan2(v.x, v.z) / (Math.PI * 2) + 1) % 1) * K, k0 = Math.floor(s) % K, k1 = (k0 + 1) % K, f = s - Math.floor(s);
+      const w = [[0, 1 - t], [1 + k0 * 2, t * (1 - u) * (1 - f)], [2 + k0 * 2, t * u * (1 - f)], [1 + k1 * 2, t * (1 - u) * f], [2 + k1 * 2, t * u * f]]
+        .sort((x, y) => y[1] - x[1]).slice(0, 4);
+      const sum = w.reduce((q, e) => q + e[1], 0) || 1;
+      w.forEach((e, j) => { si[i * 4 + j] = e[0]; sw[i * 4 + j] = e[1] / sum; });
+    }
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    const skinned = new THREE.SkinnedMesh(geo, mesh.material);
+    skinned.name = mesh.name; skinned.castShadow = mesh.castShadow; skinned.frustumCulled = false;
+    skinned.position.copy(mesh.position); skinned.quaternion.copy(mesh.quaternion); skinned.scale.copy(mesh.scale);
+    head.add(skinned); head.remove(mesh);
+    head.updateMatrixWorld(true);
+    skinned.bind(new THREE.Skeleton(bones));
+    return chains;
+  }
+
+  // Blinking for a model whose eyes are painted into the face texture (e.g. from Tripo). Worked out once per model:
+  //   1. the face part is drawn from the front, unlit, so the picture shows the painted face;
+  //   2. each eye is traced from its iris (the blue/violet blob) outward through everything that is not skin - the
+  //      whites, the dark rim and lashes - kept inside a box around the iris so the brow is left alone;
+  //   3. on that picture the eyes are filled in from the skin around them, a pixel ring at a time, and a closed-lid line
+  //      is drawn along the lower part of each eye, thick in the middle and fine at the corners;
+  //   4. a copy of the face texture takes those pixels wherever its texels land inside an eye (found by drawing the face
+  //      in texture space with each texel's front-picture position as its colour).
+  // While blinking, the face part simply wears the copy (the usual open/shut map swap in PB.animateRider), so the lids
+  // are painted on the skin itself: same shading, no seams.
+  let blinkRenderer = null;
+  const blinkCache = new WeakMap();   // face geometry -> { shut, normal } or null
+  // A hand-drawn closed-eye picture, models/<id>-blink.png, replaces the automatic lids: it is the front view of the face
+  // (PB.faceFront(id) draws it, 1024 x 1024) with the eyes painted shut. It is laid onto the face texture the same way.
+  // the front view of a Mixamo racer's face part to paint closed eyes on (a canvas); shut: with the automatic lids drawn in
+  PB.faceFront = function (id, shut) {
+    const def = PB.CHARACTERS.find(c => c.id === id), m = def && def._gltf && PB.buildRacerModel(def);
+    const face = m && m.head.userData.facePart;
+    if (!face) return null;
+    m.rider.position.set(0, 0, 0); m.rider.rotation.set(0, 0, 0); m.root.updateMatrixWorld(true);   // as when it was built
+    return buildBlink(face, null, shut ? 'shut' : true);
+  };
+  function autoBlink(head, def) {
+    const face = head.userData.facePart;
+    if (!face || !face.material || !face.material.map || !face.material.map.image) return null;
+    let res = blinkCache.get(face.geometry);
+    if (res === undefined) {
+      try { res = buildBlink(face, def && def._blinkImg); }
+      catch (e) { console.warn('blink:', e); res = null; }
+      blinkCache.set(face.geometry, res);
+    }
+    if (!res) return null;
+    const mat = face.material, open = mat.map, shut = res.shut;
+    if (res.normal) mat.normalMap = res.normal;
+    mat.userData.maps = [open, shut];
+    return { mat, open, shut };
+  }
+  function buildBlink(face, hand, exportOnly) {
+    const g = face.geometry, p = g.attributes.position, uv = g.attributes.uv, n = p.count, v = new V3();
+    if (!uv) return null;
+    // the face part in the world (= rider space: +Y up, facing +Z), where its bones put it
+    face.updateMatrixWorld(true);
+    const P = new Float32Array(n * 3), box = new THREE.Box3();
+    for (let i = 0; i < n; i++) { face.boneTransform(i, v.fromBufferAttribute(p, i)).applyMatrix4(face.matrixWorld); v.toArray(P, i * 3); box.expandByPoint(v); }
+    const idx = g.index ? Array.from(g.index.array) : Array.from({ length: n }, (_, i) => i);
+    const S = hand || exportOnly ? 1024 : 512, x0 = box.min.x, x1 = box.max.x, y0 = box.min.y, y1 = box.max.y;
+    const fx = X => (X - x0) / (x1 - x0) * S, fy = Y => (y1 - Y) / (y1 - y0) * S;   // world -> front picture pixel
+    if (!blinkRenderer) blinkRenderer = new THREE.WebGLRenderer({ alpha: true, preserveDrawingBuffer: true });
+    const R = blinkRenderer;
+    // 1. front picture
+    const flat = new THREE.BufferGeometry();
+    flat.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); flat.setAttribute('uv', uv); flat.setIndex(idx);
+    const scene = new THREE.Scene(), front = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ map: face.material.map }));
+    scene.add(front);
+    const cam = new THREE.OrthographicCamera(x0, x1, y1, y0, -100, 100); cam.position.set(0, 0, 50); cam.lookAt(0, 0, 0);
+    R.setSize(S, S); R.outputEncoding = THREE.sRGBEncoding; R.setClearColor(0, 0); R.setRenderTarget(null);
+    R.render(scene, cam);
+    const fc = document.createElement('canvas'); fc.width = fc.height = S;
+    const fctx = fc.getContext('2d', { willReadFrequently: true }); fctx.drawImage(R.domElement, 0, 0);
+    const img = fctx.getImageData(0, 0, S, S), px = img.data;
+    flat.dispose(); front.material.dispose();
+    if (exportOnly === true) return fc;   // the plain front view
+    let grown, shutPx;
+    if (hand) {
+      // a hand-drawn closed-eye picture of the same front view: the eyes are wherever it differs from the face
+      const hc = document.createElement('canvas'); hc.width = hc.height = S;
+      const hx = hc.getContext('2d', { willReadFrequently: true }); hx.drawImage(hand, 0, 0, S, S);
+      shutPx = hx.getImageData(0, 0, S, S).data;
+      const diff = new Uint8Array(S * S);
+      for (let j = 0; j < S * S; j++) {
+        if (px[j * 4 + 3] < 200) continue;
+        if (Math.abs(px[j * 4] - shutPx[j * 4]) + Math.abs(px[j * 4 + 1] - shutPx[j * 4 + 1]) + Math.abs(px[j * 4 + 2] - shutPx[j * 4 + 2]) > 45) diff[j] = 1;
+      }
+      grown = new Uint8Array(diff);
+      for (let j = 0; j < S * S; j++) if (diff[j]) for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+        const x = (j % S) + dx, y = ((j / S) | 0) + dy; if (x >= 0 && x < S && y >= 0 && y < S && px[(y * S + x) * 4 + 3] > 200) grown[y * S + x] = 1;
+      }
+    } else {
+    const on = j => px[j * 4 + 3] > 200;
+    const skin = j => { const r = px[j * 4], gg = px[j * 4 + 1], b = px[j * 4 + 2]; return r > 105 && r - b > 20 && r >= gg; };
+    const blue = j => { const r = px[j * 4], gg = px[j * 4 + 1], b = px[j * 4 + 2]; return on(j) && b > 90 && b > r + 25 && b > gg + 15; };
+    // irises: the biggest blue/violet blob each side of the centre line, in the middle band of the face
+    const lab = new Int32Array(S * S).fill(-1), comps = [];
+    const grow = (seed, ok, id, keep) => {   // flood fill from seed over ok(); returns the region's bounds
+      const c = { n: 0, sx: 0, x0: S, x1: 0, y0: S, y1: 0 }, st = [seed]; lab[seed] = id;
+      while (st.length) {
+        const q = st.pop(), qx = q % S, qy = (q / S) | 0;
+        c.n++; c.sx += qx; c.x0 = Math.min(c.x0, qx); c.x1 = Math.max(c.x1, qx); c.y0 = Math.min(c.y0, qy); c.y1 = Math.max(c.y1, qy);
+        if (keep) keep(q);
+        for (const d of [-1, 1, -S, S]) { const r = q + d; if (r >= 0 && r < S * S && lab[r] !== id && Math.abs((r % S) - qx) <= 1 && ok(r)) { lab[r] = id; st.push(r); } }
+      }
+      return c;
+    };
+    for (let y = Math.floor(S * 0.2); y < S * 0.85; y++) for (let x = 0; x < S; x++) {
+      const j = y * S + x;
+      if (lab[j] < 0 && blue(j)) comps.push(grow(j, blue, comps.length));
+    }
+    const mid = S / 2, pick = s => comps.filter(c => Math.sign(c.sx / c.n - mid) === s && c.n > 40).sort((a, b) => b.n - a.n)[0];
+    const irises = [pick(-1), pick(1)];
+    if (!irises[0] || !irises[1]) return null;
+    // 2. each eye: from the iris out through everything that is not skin, inside a box around the iris
+    const mask = new Uint8Array(S * S), eyes = [];
+    irises.forEach((c, k) => {
+      const cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2, hw = (c.x1 - c.x0) / 2 + 1, hh = (c.y1 - c.y0) / 2 + 1;
+      const bx0 = cx - hw * 3.2, bx1 = cx + hw * 3.2, by0 = cy - hh * 3.3, by1 = cy + hh * 1.5;
+      const id = 1000 + k, seed = Math.round(cy) * S + Math.round(cx);
+      const inBox = r => { const rx = r % S, ry = (r / S) | 0; return rx >= bx0 && rx <= bx1 && ry >= by0 && ry <= by1; };
+      const e = grow(seed, r => on(r) && inBox(r) && !skin(r), id, q => { mask[q] = 1; });
+      e.k = k; e.cx = cx; e.cy = cy; e.hw = hw; e.hh = hh; eyes.push(e);
+    });
+    // a little wider, to take the soft edge of the outline too
+    grown = new Uint8Array(mask);
+    for (let pass = 0; pass < 2; pass++) {
+      const src = pass ? grown.slice() : mask;
+      for (let j = 0; j < S * S; j++) if (src[j]) for (const d of [-1, 1, -S, S, -S - 1, -S + 1, S - 1, S + 1]) { const r = j + d; if (r >= 0 && r < S * S && on(r)) grown[r] = 1; }
+    }
+    // lid colour: the darkest tenth of each eye's pixels (its lash line)
+    const dark = [];
+    for (let j = 0; j < S * S; j++) if (mask[j]) dark.push(j);
+    dark.sort((a, b) => (px[a * 4] + px[a * 4 + 1] + px[a * 4 + 2]) - (px[b * 4] + px[b * 4 + 1] + px[b * 4 + 2]));
+    let lr = 0, lg = 0, lb = 0; const nd = Math.max(1, dark.length / 10 | 0);
+    for (let i = 0; i < nd; i++) { lr += px[dark[i] * 4]; lg += px[dark[i] * 4 + 1]; lb += px[dark[i] * 4 + 2]; }
+    const lid = `rgb(${lr / nd | 0},${lg / nd | 0},${lb / nd | 0})`;
+    // 3. fill the eyes smoothly from the skin around them: start from the average skin and relax each pixel toward its
+    //    neighbours many times over (a diffusion), with the skin pixels round the edge held fixed; hair, brows and gaps
+    //    next to the eye are left out, so only skin colours flow in
+    const src = new Uint8Array(S * S);
+    for (let j = 0; j < S * S; j++) src[j] = on(j) && !grown[j] && skin(j) ? 1 : 0;
+    const holes = []; let ar = 0, ag = 0, ab = 0, an = 0;
+    for (let j = 0; j < S * S; j++) {
+      if (!grown[j]) continue;
+      holes.push(j);
+      for (const d of [-1, 1, -S, S]) { const q = j + d; if (q >= 0 && q < S * S && src[q]) { ar += px[q * 4]; ag += px[q * 4 + 1]; ab += px[q * 4 + 2]; an++; } }
+    }
+    if (!an) return null;
+    const F = new Float32Array(S * S * 3);
+    for (let j = 0; j < S * S; j++) { F[j * 3] = px[j * 4]; F[j * 3 + 1] = px[j * 4 + 1]; F[j * 3 + 2] = px[j * 4 + 2]; }
+    for (const j of holes) { F[j * 3] = ar / an; F[j * 3 + 1] = ag / an; F[j * 3 + 2] = ab / an; }
+    for (let it = 0, its = 300 * (S / 512) ** 2; it < its; it++) {   // more passes for a bigger picture
+      for (const j of holes) {
+        let r = 0, gg = 0, b = 0, c = 0;
+        for (const d of [-1, 1, -S, S]) { const q = j + d; if (q >= 0 && q < S * S && (src[q] || grown[q])) { r += F[q * 3]; gg += F[q * 3 + 1]; b += F[q * 3 + 2]; c++; } }
+        if (c) { F[j * 3] = r / c; F[j * 3 + 1] = gg / c; F[j * 3 + 2] = b / c; }
+      }
+    }
+    for (const j of holes) { px[j * 4] = F[j * 3]; px[j * 4 + 1] = F[j * 3 + 1]; px[j * 4 + 2] = F[j * 3 + 2]; px[j * 4 + 3] = 255; }
+    fctx.putImageData(img, 0, 0);
+    // closed lids: a thin line through the lower part of each eye, following its shape, a little fuller in the middle;
+    // only across the eye itself (columns near the iris, rows below the brow line), not stray strokes the trace caught
+    fctx.fillStyle = lid;
+    for (const e of eyes) {
+      const lx0 = Math.max(e.x0, Math.round(e.cx - e.hw * 2.5)), lx1 = Math.min(e.x1, Math.round(e.cx + e.hw * 2.5));
+      const ytop = Math.round(e.cy - e.hh * 2.0), w = lx1 - lx0, h = e.hh * 2;
+      for (let x = lx0; x <= lx1; x++) {
+        let top = -1, bot = -1;
+        for (let y = Math.max(e.y0, ytop); y <= e.y1; y++) if (mask[y * S + x]) { if (top < 0) top = y; bot = y; }
+        if (top < 0) continue;
+        const t = (x - lx0) / Math.max(1, w), thick = 0.8 + h * 0.035 * Math.sqrt(Math.sin(Math.PI * t));
+        const y = top + (bot - top) * 0.6;
+        fctx.beginPath(); fctx.arc(x, y, thick, 0, Math.PI * 2); fctx.fill();
+      }
+    }
+    if (exportOnly === 'shut') return fc;   // the automatic closed eyes, as a starting point to paint over
+    shutPx = fctx.getImageData(0, 0, S, S).data;
+    }
+    // 4. texture space: every texel's front-picture position (and whether its triangle faces the front)
+    const map = face.material.map, W = map.image.width, H = map.image.height;
+    const fpos = [], fuv = [], a = new V3(), b = new V3(), c = new V3(), nn = new V3();
+    for (let t = 0; t < idx.length; t += 3) {
+      a.fromArray(P, idx[t] * 3); b.fromArray(P, idx[t + 1] * 3); c.fromArray(P, idx[t + 2] * 3);
+      nn.subVectors(c, b).cross(v.subVectors(a, b)).normalize();
+      const facing = nn.z > 0.2 ? 1 : 0;
+      for (const [q, vi] of [[a, idx[t]], [b, idx[t + 1]], [c, idx[t + 2]]]) { fpos.push(fx(q.x) / S, fy(q.y) / S, facing); fuv.push(uv.getX(vi), uv.getY(vi)); }
+    }
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3)); tg.setAttribute('uv', new THREE.Float32BufferAttribute(fuv, 2));
+    const tm = new THREE.ShaderMaterial({
+      vertexShader: 'varying vec3 vF; void main(){ vF = position; gl_Position = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0); }',
+      fragmentShader: 'varying vec3 vF; void main(){ gl_FragColor = vec4(vF, 1.0); }', side: THREE.DoubleSide });
+    const tmesh = new THREE.Mesh(tg, tm); tmesh.frustumCulled = false;   // its "positions" are picture coordinates, not 3D
+    const ts = new THREE.Scene(); ts.add(tmesh);
+    const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    R.setRenderTarget(rt); R.setClearColor(0, 0); R.clear(); R.render(ts, cam); R.setRenderTarget(null);
+    const buf = new Float32Array(W * H * 4); R.readRenderTargetPixels(rt, 0, 0, W, H, buf);
+    rt.dispose(); tg.dispose(); tm.dispose();
+    // the copy of the texture, with the eyes' texels taken from the closed-eye picture
+    const tc = document.createElement('canvas'); tc.width = W; tc.height = H;
+    const tctx = tc.getContext('2d'); tctx.drawImage(map.image, 0, 0);
+    const td = tctx.getImageData(0, 0, W, H), tp = td.data;
+    let changed = 0;
+    for (let row = 0; row < H; row++) for (let col = 0; col < W; col++) {
+      const k = ((H - 1 - row) * W + col) * 4;   // render target rows run bottom-up; the texture's top row is v = 0
+      if (buf[k + 3] < 0.5 || buf[k + 2] < 0.5) continue;
+      const sx = Math.min(S - 1, Math.max(0, Math.round(buf[k] * S))), sy = Math.min(S - 1, Math.max(0, Math.round(buf[k + 1] * S))), j = sy * S + sx;
+      if (!grown[j]) continue;
+      const o = (row * W + col) * 4;
+      tp[o] = shutPx[j * 4]; tp[o + 1] = shutPx[j * 4 + 1]; tp[o + 2] = shutPx[j * 4 + 2];
+      changed++;
+    }
+    if (!changed) return null;
+    // Tripo's atlas is cut into many small islands, and the texels just outside a triangle (the island's padding) are
+    // still blended in when the texture is drawn: carry the new colours a few texels out past the islands' edges
+    const done = new Uint8Array(W * H), covered = new Uint8Array(W * H);
+    for (let row = 0; row < H; row++) for (let col = 0; col < W; col++) {
+      const k = ((H - 1 - row) * W + col) * 4;
+      if (buf[k + 3] >= 0.5) covered[row * W + col] = 1;
+    }
+    for (let row = 0; row < H; row++) for (let col = 0; col < W; col++) {
+      const k = ((H - 1 - row) * W + col) * 4;
+      if (buf[k + 3] < 0.5 || buf[k + 2] < 0.5) continue;
+      const sx = Math.min(S - 1, Math.max(0, Math.round(buf[k] * S))), sy = Math.min(S - 1, Math.max(0, Math.round(buf[k + 1] * S)));
+      if (grown[sy * S + sx]) done[row * W + col] = 1;
+    }
+    for (let pass = 0; pass < 4; pass++) {
+      const add = [];
+      for (let t = 0; t < W * H; t++) {
+        if (done[t] || covered[t]) continue;
+        const tx = t % W; let r = 0, gg = 0, b = 0, c = 0;
+        for (const d of [-1, 1, -W, W]) { const q = t + d; if (q >= 0 && q < W * H && Math.abs((q % W) - tx) <= 1 && done[q]) { r += tp[q * 4]; gg += tp[q * 4 + 1]; b += tp[q * 4 + 2]; c++; } }
+        if (c) add.push([t, r / c, gg / c, b / c]);
+      }
+      for (const [t, r, gg, b] of add) { tp[t * 4] = r; tp[t * 4 + 1] = gg; tp[t * 4 + 2] = b; done[t] = 1; }
+    }
+    tctx.putImageData(td, 0, 0);
+    const shut = new THREE.CanvasTexture(tc);
+    shut.flipY = map.flipY; shut.encoding = map.encoding; shut.wrapS = map.wrapS; shut.wrapT = map.wrapT;
+    shut.minFilter = map.minFilter; shut.magFilter = map.magFilter; shut.anisotropy = map.anisotropy;
+    // the normal map carries the painted eyes as relief too, which would show through the closed lids: flatten it there
+    // (the open eyes are painted colour anyway, so they lose nothing that matters)
+    let normal = null;
+    const nm = face.material.normalMap;
+    if (nm && nm.image) {
+      const NW = nm.image.width, NH = nm.image.height, nc = document.createElement('canvas'); nc.width = NW; nc.height = NH;
+      const nctx = nc.getContext('2d'); nctx.drawImage(nm.image, 0, 0);
+      const nd = nctx.getImageData(0, 0, NW, NH), np = nd.data;
+      for (let row = 0; row < NH; row++) for (let col = 0; col < NW; col++) {
+        if (!done[Math.min(H - 1, row * H / NH | 0) * W + Math.min(W - 1, col * W / NW | 0)]) continue;
+        const o = (row * NW + col) * 4; np[o] = 128; np[o + 1] = 128; np[o + 2] = 255;
+      }
+      nctx.putImageData(nd, 0, 0);
+      normal = new THREE.CanvasTexture(nc);
+      normal.flipY = nm.flipY; normal.encoding = nm.encoding; normal.wrapS = nm.wrapS; normal.wrapT = nm.wrapT;
+    }
+    return { shut, normal };
+  }
+
   // after poseBody: carry the proxy pose over to the bones
   function applyRetarget(R) {
     const T = R.retarget, q = T.q;
@@ -1170,6 +1701,35 @@
     }
   }
 
+  // the glowing parts of a texture: bright, strongly coloured pixels (neon) kept, everything else black; once per texture
+  const neonCache = new WeakMap();
+  function neonMap(map) {
+    if (neonCache.has(map)) return neonCache.get(map);
+    let out = null;
+    const img = map.image;
+    if (img && img.width) {
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+      let lit = 0;
+      for (let i = 0; i < p.length; i += 4) {
+        const r = p[i], g = p[i + 1], b = p[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        const s = mx ? (mx - mn) / mx : 0, v = mx / 255;
+        // neon: vivid and bright; skin and other warm, soft tones (red well above blue, little saturation) stay dark
+        const k = Math.max(0, Math.min(1, (s - 0.45) / 0.25)) * Math.max(0, Math.min(1, (v - 0.55) / 0.25)) * (b > 90 || g > 150 ? 1 : 0.3);
+        p[i] = r * k; p[i + 1] = g * k; p[i + 2] = b * k; p[i + 3] = 255;
+        if (k > 0.5) lit++;
+      }
+      if (lit > 20) {
+        x.putImageData(d, 0, 0);
+        out = new THREE.CanvasTexture(c);
+        out.flipY = map.flipY; out.encoding = map.encoding; out.wrapS = map.wrapS; out.wrapT = map.wrapT;
+      }
+    }
+    neonCache.set(map, out);
+    return out;
+  }
+
   function buildGltfRider(def) {
     const src = def._gltf.clone(true);
     src.traverse(o => {   // drop glTF extras (userData) so nothing exported from the game is mistaken for live data
@@ -1177,7 +1737,7 @@
       (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(m => { m.userData = {}; });
     });
     const rider = new THREE.Group(); rider.name = 'Rider';
-    // a Mixamo-rigged model facing -Z (its left side on -X) is turned round to face +Z like every other racer
+    // a Mixamo-rigged model is turned to face +Z like every other racer
     const mixamo = findMixamo(src);
     if (mixamo) {
       // clone(true) copies the bones but leaves each skinned mesh bound to the original skeleton: rebind to the copies
@@ -1187,14 +1747,29 @@
         const sk = o.skeleton;
         o.bind(new THREE.Skeleton(sk.bones.map(b => byName.get(b.name) || b), sk.boneInverses.map(m => m.clone())), o.bindMatrix);
       });
+      // turn the model about Y so its right-to-left hip line runs along +X, i.e. it faces +Z (exports may face -Z or +-X)
       src.updateMatrixWorld(true);
-      if (mixamo.thighL.getWorldPosition(new V3()).x < mixamo.thighR.getWorldPosition(new V3()).x) src.rotation.y = Math.PI;
+      const d = mixamo.thighL.getWorldPosition(new V3()).sub(mixamo.thighR.getWorldPosition(new V3()));
+      src.rotation.y = Math.atan2(d.z, d.x);
       src.updateMatrixWorld(true);
     }
-    // size it so the feet sit on the board and the character is chibi-height, whatever units it was made in
-    const box = new THREE.Box3().setFromObject(src), size = box.getSize(new V3());
-    const k = size.y > 0 ? RIDER_HEIGHT / size.y : 1;
+    // size it so the feet sit on the board and the character is chibi-height, whatever units it was made in.
+    // A skinned body is measured where its bones actually put it: its raw vertices may sit somewhere else entirely.
+    const box = new THREE.Box3();
+    if (mixamo) {
+      const v = new V3();
+      src.traverse(o => {
+        if (!o.isSkinnedMesh) return;
+        const p = o.geometry.attributes.position;
+        for (let i = 0; i < p.count; i++) box.expandByPoint(o.boneTransform(i, v.fromBufferAttribute(p, i)).applyMatrix4(o.matrixWorld));
+      });
+      src.traverse(o => { if (o.isMesh && !o.isSkinnedMesh) box.expandByObject(o); });
+    } else box.setFromObject(src);
+    const size = box.getSize(new V3());
+    // def.scale: a racer whose tall hair counts toward RIDER_HEIGHT (Dusk's spikes) would otherwise come out small
+    const k = size.y > 0 ? RIDER_HEIGHT * (def.scale || 1) / size.y : 1;
     src.scale.multiplyScalar(k);
+    src.userData.riderScale = def.scale || 1;
     src.position.set(-(box.min.x + size.x / 2) * k, -box.min.y * k, -(box.min.z + size.z / 2) * k);
     rider.add(src);
     src.traverse(o => {
@@ -1203,13 +1778,24 @@
       // lit Blender materials get the same soft, slightly glossy look as the code-built racers (keeping colour, texture
       // and normal map); unlit ones (e.g. a painted face) stay as they are
       const mats = Array.isArray(o.material) ? o.material : [o.material];
+      // an untextured material with a strong Emission colour in Blender is a neon light: it keeps its glow
+      const lit = m => !m.map && m.emissive && m.emissive.r + m.emissive.g + m.emissive.b > 0.3;
       const softMats = mats.map(m => m.isMeshStandardMaterial ? new THREE.MeshStandardMaterial({
         color: m.color, map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, roughness: Math.min(0.85, Math.max(0.4, m.roughness)),
-        metalness: 0, emissive: m.map ? 0x0b0b0b : m.color.clone().multiplyScalar(0.07), vertexColors: m.vertexColors,
+        metalness: 0, emissive: lit(m) ? m.emissive : m.map ? 0x0b0b0b : m.color.clone().multiplyScalar(0.07),
+        // (Blender's Emission Strength above 1 is kept, up to 4, so a dark colour such as pink can still reach the bloom)
+        emissiveIntensity: lit(m) ? Math.min(4, m.emissiveIntensity) * (def.neonGlow || 1) : 1, vertexColors: m.vertexColors,
         transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, side: m.side }) : m);
       o.material = Array.isArray(o.material) ? softMats : softMats[0];
+      // def.neonGlow: the neon painted on the model (knee lights, glove lights, suit stripes) glows, so a dark outfit
+      // still reads on dark tracks (and catches the bloom)
+      if (def.neonGlow) softMats.forEach(m => {
+        const em = m.isMeshStandardMaterial && m.map && neonMap(m.map);
+        if (em) { m.emissiveMap = em; m.emissive.set(0xffffff); m.emissiveIntensity = def.neonGlow; }
+      });
     });
     smoothTemplateBody(src);
+    if (mixamo) splitMixamoHair(src, mixamo);
     const find = name => src.getObjectByName(name) || new THREE.Object3D();   // missing part: animate a dummy
     const upper = find('Upper');
     const head = mixamo ? mixamo.head : find('Head');
@@ -1220,7 +1806,7 @@
     const headCentre = new THREE.Box3();
     head.traverse(o => { if (o.isMesh && !/^Hair/i.test(o.name)) headCentre.expandByObject(o); });
     const hc = headCentre.isEmpty() ? head.getWorldPosition(new V3()) : headCentre.getCenter(new V3());
-    src.traverse(o => { if (o.isMesh && /^Hair/i.test(o.name) && new THREE.Box3().setFromObject(o).containsPoint(hc)) wigs.add(o); });
+    src.traverse(o => { if (o.isMesh && /^Hair/i.test(o.name) && (o.userData.wig || new THREE.Box3().setFromObject(o).containsPoint(hc))) wigs.add(o); });
     wigs.forEach(o => { let p = o.parent; while (p && p !== head) p = p.parent; if (!p) head.attach(o); });
     const hair = [];
     src.traverse(o => { if (/^Hair/i.test(o.name) && !wigs.has(o)) hair.push({ g: o, side: Math.sign(o.position.x), w: 1, z: o.rotation.z, x: o.rotation.x }); });
@@ -1230,16 +1816,34 @@
     let faceMesh = null;
     src.traverse(o => { if (!faceMesh && o.isMesh && /^Face/i.test(o.name)) faceMesh = o; });
     if (!faceMesh) { const f = src.getObjectByName('Face'); if (f) f.traverse(o => { if (!faceMesh && o.isMesh) faceMesh = o; }); }
+    // Leaf's decal has a generic mesh name. Keep its original painted artwork.
+    const unnamedDecal = !faceMesh;
+    if (unnamedDecal) head.traverse(o => { if (o.isMesh && o.material.name === 'FaceMat' && o.material.map) faceMesh = o; });
     if (faceMesh) {
-      const artImg = [faceMesh.name, faceMesh.parent && faceMesh.parent.name].some(n => /^FaceArt/i.test(n || '')) &&
+      const artImg = (unnamedDecal || [faceMesh.name, faceMesh.parent && faceMesh.parent.name].some(n => /^FaceArt/i.test(n || ''))) &&
         faceMesh.material && faceMesh.material.map && faceMesh.material.map.image;
-      const { open, shut } = artImg ? faceArtFrames(artImg) : { open: PB.paintFaceDecal(def, false), shut: PB.paintFaceDecal(def, true) };
+      // models/<id>-blink.png, when there is one, is that same face texture drawn with the eyes closed
+      const { open, shut } = !artImg ? { open: PB.paintFaceDecal(def, false), shut: PB.paintFaceDecal(def, true) }
+        : def._blinkImg ? { open: artTexture(artImg), shut: artTexture(def._blinkImg) } : faceArtFrames(artImg);
       const mat = new THREE.MeshBasicMaterial({ map: open, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       mat.userData.maps = [open, shut];
       faceMesh.material = mat; faceMesh.castShadow = false; faceMesh.renderOrder = 2;
-      head.userData.face = { mat, open, shut };
+      head.userData.face = { mat, open, shut, makeWink: artImg ? null : () => PB.paintFaceDecal(def, 'wink') };
     }
-    head.userData.braids = rigHangingHair(src, head);
+    if (mixamo && !head.userData.face) head.userData.face = autoBlink(head, def);   // eyes painted into the face texture
+    if (def.neonGlow && mixamo) {   // the glow is for the outfit: not the face (its eyes would shine through the lids) or hair
+      const unglow = m => { if (m && m.emissiveMap) { m.emissiveMap = null; m.emissive.setHex(0x0b0b0b); m.emissiveIntensity = 1; m.needsUpdate = true; } };
+      if (head.userData.facePart) unglow(head.userData.facePart.material);
+      head.traverse(o => { if (o.isMesh) unglow(o.material); });
+    }
+    // hair that hangs gets swinging chains; hair that stands up (nothing below mid-head) gets the spiky rig instead,
+    // measured from the skull (the HeadSkin/Face pieces, for a game-layout model)
+    if (!head.userData.skullCentre) {
+      const sk = new THREE.Box3();
+      head.traverse(o => { if (o.isMesh && /^(HeadSkin|Face)/i.test(o.name)) sk.expandByObject(o); });
+      if (!sk.isEmpty()) head.userData.skullCentre = sk.getCenter(new V3());
+    }
+    head.userData.braids = rigHangingHair(src, head) || rigSpikyHair(head);
     if (mixamo) {   // poses drive proxy joints; the head proxy carries the real head's hair, face and braids
       const r = rigMixamo(src, rider, mixamo);
       r.head.userData = head.userData;
@@ -1285,8 +1889,11 @@
     const mesh = hair.o, geo = mesh.geometry;
     let rig = rigCache.get(geo);
     if (rig === undefined) {
-      const hc = skull.isEmpty() ? head.getWorldPosition(new V3()) : skull.getCenter(new V3());
-      rig = computeHairRig(geo, hair.m, H, modelOf(head), hc.applyMatrix4(toModel));
+      const hc = head.userData.skullCentre ? head.userData.skullCentre.clone()
+        : skull.isEmpty() ? head.getWorldPosition(new V3()) : skull.getCenter(new V3());
+      // a skinned model's raw bounds can be anywhere: measure its height from the size it was scaled to instead
+      const h = head.userData.skullCentre ? RIDER_HEIGHT * (src.userData.riderScale || 1) / src.scale.y : H;
+      rig = computeHairRig(geo, hair.m, h, modelOf(head), hc.applyMatrix4(toModel));
       rigCache.set(geo, rig);
     }
     if (!rig) return null;
@@ -1441,7 +2048,7 @@
       riderHome: r.rider.position.clone(), riderYaw: r.rider.rotation.y,   // where the rider stands on the board
       hipY: r.hipY == null ? HIP_Y : r.hipY,
       board: board.group, flames: board.flames, hover: board.hover, shield,
-      face: r.head.userData.face || null,
+      face: r.head.userData.face || null, idle: IDLES[def.id] || IDLES.nova,
       anim: { lean: 0, leanV: 0, crouch: 0, sway: 0, swayV: 0, air: 0, blink: 0.5 + Math.random() * 3 } };
   };
 
@@ -1476,7 +2083,7 @@
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         mats.forEach(m => {
           if (m.map) m.map.dispose(); if (m.emissiveMap && m.emissiveMap !== m.map) m.emissiveMap.dispose();
-          (m.userData.maps || []).forEach(t => t && t.isTexture && t.dispose());   // e.g. the face's blink frame
+          (m.userData.maps || []).forEach(t => t && t !== m.map && t.isTexture && t.dispose());   // inactive face frames
           m.dispose();
         });
       }

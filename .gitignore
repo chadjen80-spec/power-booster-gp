@@ -9,3 +9,6 @@ Thumbs.db
 
 # local secrets (see .env.example)
 .env
+
+# playtest events when the server runs without Supabase (metrics.js)
+events.local.jsonl

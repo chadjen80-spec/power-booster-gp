@@ -24,8 +24,10 @@ cp -r index.html css js icons manifest.webmanifest www/
 # Blender characters (models/<id>.glb), if any; the starter files in models/templates stay out of the app
 mkdir -p www/models
 if ls models/*.glb >/dev/null 2>&1; then cp models/*.glb www/models/; fi
-# the list the game reads to know which characters have a model
-( cd www/models && printf '[%s]\n' "$(ls *.glb 2>/dev/null | sed 's/.*/"&"/' | paste -sd, -)" ) > www/models/index.json
+# hand-drawn closed-eye face textures (models/<id>-blink.png), if any
+if ls models/*-blink.png >/dev/null 2>&1; then cp models/*-blink.png www/models/; fi
+# the list the game reads to know which characters have a model (and a blink texture)
+( cd www/models && printf '[%s]\n' "$(ls *.glb *-blink.png 2>/dev/null | sed 's/.*/"&"/' | paste -sd, -)" ) > www/models/index.json
 for f in "${FILES[@]}"; do
   curl -fsSL "$CDN/$f" -o "www/vendor/$(basename "$f")"
 done

@@ -33,6 +33,11 @@ const str = (v, max) => String(v == null ? '' : v).replace(/[<>\u0000-\u001f]/g,
 const int = (v, min, max) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
 class EventError extends Error {}
 const need = (cond, msg) => { if (!cond) throw new EventError(msg); };
+// A leaderboard name goes into a public post only if that player agreed (share === true: the box on the Ranked
+// screen). Everyone else, including rows without the flag, is "ผู้เล่นอันดับ N".
+const shared = r => !!(r && r.share === true && str(r.name, 14));
+const postName = (r, place) => (shared(r) ? str(r.name, 14) : `ผู้เล่นอันดับ ${place}`);
+const ANON_NOTE = '(ชื่อแบบ "ผู้เล่นอันดับ N" คือผู้เล่นที่ไม่ประสงค์ให้แสดงชื่อ ใช้ตามนั้น ห้ามเดาหรือแต่งชื่อให้)';
 
 function captionsJob(command) {
   return { command, agents: ['content'] };
@@ -88,13 +93,13 @@ const EVENTS = {
     const season = int(d.season, 1, 999); need(season, 'season (number) is required');
     const week = str(d.week, 20); need(/^\d{4}-W\d{2}$/.test(week), 'week must look like 2026-W48');
     const top = (Array.isArray(d.top) ? d.top : []).slice(0, 10)
-      .map((r, i) => ({ place: i + 1, name: str(r && r.name, 14) || 'Player', rp: int(r && r.rp, 0, 1e6) || 0, wins: int(r && r.wins, 0, 1e6) || 0 }));
+      .map((r, i) => ({ place: i + 1, name: postName(r, i + 1), rp: int(r && r.rp, 0, 1e6) || 0, wins: int(r && r.wins, 0, 1e6) || 0 }));
     need(top.length >= 3, 'top needs at least 3 players');
     const table = top.map(r => `${r.place}. ${r.name} — ${r.rp} RP (ชนะ ${r.wins})`).join('\n');
     return {
       key: `ranked_weekly:${season}:${week}`,
       jobs: [captionsJob(`เขียนแคปชัน Facebook ภาษาไทย 3 แบบ ประกาศ Top 10 Ranked ประจำสัปดาห์ ${week} ซีซัน ${season} ` +
-        `ของเกม ${GAME} ใช้ชื่อและคะแนนตามรายการนี้เท่านั้น ห้ามแต่งชื่อหรือตัวเลขเพิ่ม:\n${table}\n` +
+        `ของเกม ${GAME} ใช้ชื่อและคะแนนตามรายการนี้เท่านั้น ห้ามแต่งชื่อหรือตัวเลขเพิ่ม ${ANON_NOTE}:\n${table}\n` +
         `แสดงความยินดีกับอันดับ 1–3 ชวนคนอื่นมาท้าชิง มีแฮชแท็ก #PowerBoosterGP`)],
     };
   },
@@ -102,16 +107,16 @@ const EVENTS = {
   // a Ranked season ends: champion poster + recap captions
   ranked_season_end(d) {
     const season = int(d.season, 1, 999); need(season, 'season (number) is required');
-    const top = (Array.isArray(d.top) ? d.top : []).slice(0, 3).map(r => ({ name: str(r && r.name, 14) || 'Player', rp: int(r && r.rp, 0, 1e6) || 0 }));
+    const top = (Array.isArray(d.top) ? d.top : []).slice(0, 3).map((r, i) => ({ name: postName(r, i + 1), shared: shared(r), rp: int(r && r.rp, 0, 1e6) || 0 }));
     need(top.length >= 1, 'top needs at least 1 player');
     const art = str(d.art, 400) || `${DEFAULT_ART}, victory pose on a podium with confetti and a golden trophy`;
     return {
       key: `ranked_season_end:${season}`,
       jobs: [
-        posterJob({ theme: 'gold', title: `CHAMPION ${top[0].name}`.slice(0, 40), edition: `SEASON ${season}`,
-          headline: top.map((r, i) => `อันดับ ${i + 1} ${r.name} · ${r.rp} RP`).slice(0, 3), art }),
+        posterJob({ theme: 'gold', title: top[0].shared ? `CHAMPION ${top[0].name}`.slice(0, 40) : 'SEASON CHAMPION', edition: `SEASON ${season}`,
+          headline: top.map((r, i) => `อันดับ ${i + 1}${r.shared ? ' ' + r.name : ''} · ${r.rp} RP`).slice(0, 3), art }),
         captionsJob(`เขียนแคปชัน Facebook ภาษาไทย 3 แบบ ปิดซีซัน Ranked ${season} ของเกม ${GAME} ` +
-          `แสดงความยินดีกับผู้ชนะตามรายการนี้เท่านั้น: ${top.map((r, i) => `อันดับ ${i + 1} ${r.name} (${r.rp} RP)`).join(', ')} ` +
+          `แสดงความยินดีกับผู้ชนะตามรายการนี้เท่านั้น ${ANON_NOTE}: ${top.map((r, i) => `อันดับ ${i + 1} ${r.name} (${r.rp} RP)`).join(', ')} ` +
           `ขอบคุณผู้เล่นทุกคนและบอกว่าซีซันใหม่กำลังจะมา มีแฮชแท็ก #PowerBoosterGP`),
       ],
     };

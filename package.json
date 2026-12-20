@@ -9,10 +9,13 @@
     "node": ">=18"
   },
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
     "stripe": "^23.1.0",
+    "three": "0.147.0",
     "ws": "^8.18.0"
   }
 }
