@@ -932,8 +932,24 @@
       a.speedAvg = speed;
       a.drive = a.slide = a.air = a.impact = a.sinceLand = a.landingSpeed = 0;
       a.flightVy = 0;
+      a.brake = a.slope = a.jolt = a.joltV = a.joltSide = a.joltSideV = 0;
+      a.lastSpeed = p.speed; a.fell = false;
     }
+    // A sudden loss of speed (a wall, a shove) throws the rider forward off the board's own motion; a spring brings the
+    // body back. The game names the side of the contact; for remote racers the drop in speed alone still shows.
+    const lost = a.lastSpeed - p.speed, thrown = lost > 8 && !p.hit && !p.falling && !a.fell;
+    const kick = p.hit ? 0 : p.jolt ? p.jolt.power : thrown ? Math.min(1, lost / 25) : 0;
+    a.lastSpeed = p.speed; a.fell = !!p.falling;
+    if (kick) {
+      a.joltV += 24 * kick; a.joltSideV += 24 * kick * ((p.jolt && p.jolt.side) || 0);
+      if (thrown) a.speedAvg = speed;   // not braking
+    }
+    a.joltV -= (a.jolt * 170 + a.joltV * 13) * dt; a.jolt += a.joltV * dt;
+    a.joltSideV -= (a.joltSide * 170 + a.joltSideV * 13) * dt; a.joltSide += a.joltSideV * dt;
     a.speedAvg += (speed - a.speedAvg) * (1 - Math.exp(-6 * dt));
+    // Braking is read from the speed itself, so it needs no extra network data. Letting go of the throttle is too gentle to count.
+    a.brake += ((p.air || p.hit || a.fell ? 0 : smooth01(6, 11.5, a.speedAvg - speed)) - a.brake) * ease;
+    a.slope += ((p.slope || 0) - a.slope) * ease;
     const push = smooth01(0, 7, speed - a.speedAvg);
     const boost = Math.min(1, p.stage * 0.32 + (p.turbo ? 0.75 : 0));
     a.drive += (Math.min(1, push * 0.72 + boost) - a.drive) * ease;
@@ -1013,6 +1029,66 @@
       T.arms.push([sweep, -s * 0.12, s * Math.max(0.32, Math.min(1.82, spread))]);
       T.elbow.push(0.32 + 0.27 * drive + 0.22 * inside + 0.55 * tuck + 0.23 * land + 0.06 * s);
     }
+    rideReactions(T, p, a, ground, pace);
+  }
+
+  // What the rider does about the race itself, on top of the carving pose. The feet stay where they are.
+  function rideReactions(T, p, a, ground, pace) {
+    const [R, L] = T.arms, both = (dx, dz) => { R[0] += dx; L[0] += dx; R[2] -= dz; L[2] += dz; };
+    // Braking: hips drop back behind the feet and the chest comes up, hands forward for balance.
+    const brake = a.brake * ground;
+    T.drop += 0.1 * brake; T.pz -= 0.13 * brake;
+    T.torso[0] -= 0.34 * brake; T.head[0] += 0.26 * brake;
+    both(-0.5 * brake, 0.1 * brake);
+    // Hills: stay upright against gravity instead of tilting with the board, eyes on the road ahead.
+    const hill = a.slope * ground;
+    T.torso[0] += 0.6 * hill; T.head[0] += 0.3 * hill; T.pz += 0.15 * hill;
+    // Knocked: the body carries on toward whatever the board hit, and the arms fly out.
+    const jolt = Math.max(-0.4, Math.min(1, a.jolt)), side = Math.max(-1, Math.min(1, a.joltSide));
+    T.torso[0] += 0.42 * jolt; T.torso[2] -= 0.42 * side;
+    T.head[0] += 0.24 * jolt; T.head[2] -= 0.2 * side;
+    T.px += 0.08 * side; T.drop += 0.12 * Math.max(0, jolt);
+    both(-0.6 * jolt, 0.45 * Math.abs(jolt));
+    // Backing up: look over the right shoulder.
+    const back = smooth01(1, 8, -p.speed) * ground;
+    T.torso[1] -= 0.42 * back; T.head[1] -= 0.85 * back;
+    // Waiting on the grid: breathe, then coil up as the lights count down.
+    const still = (1 - pace) * ground, breath = Math.sin(p.time * 1.9), ready = (p.ready || 0) * ground;
+    T.torso[0] += 0.014 * breath * still + 0.17 * ready; T.head[0] -= 0.13 * ready;
+    T.drop += 0.008 * breath * still + 0.12 * ready;
+    both(0.3 * ready, -0.12 * ready);
+
+    const act = p.act;
+    if (act && !p.hit) {
+      const k = pulse(act.t, 0, 0.06, 0.28, 0.62);
+      if (act.it === 'missile' || act.it === 'bomb') {   // a sidearm throw (the camera is behind, so the arm must clear the body)
+        lerpArr(R, [-1.15, 0, -1.3], k); T.elbow[0] += (0.12 - T.elbow[0]) * k;
+        T.torso[1] += 0.36 * k; T.head[1] -= 0.3 * k;
+      } else if (act.it === 'mine') {                     // dropped behind, with a glance back at it
+        lerpArr(R, [1.2, 0, -0.6], k); T.elbow[0] += (0.1 - T.elbow[0]) * k;
+        T.torso[1] -= 0.34 * k; T.head[1] -= 0.6 * k;
+      } else if (act.it === 'shield') {                   // guard up
+        lerpArr(R, [-1.15, 0, -0.5], k); lerpArr(L, [-1.15, 0, 0.5], k);
+        T.elbow[0] += (1.35 - T.elbow[0]) * k; T.elbow[1] += (1.35 - T.elbow[1]) * k;
+      } else if (act.it === 'emp') {                      // calls the lightning down
+        lerpArr(R, [-0.2, 0, -1.95], k); T.elbow[0] += (0.15 - T.elbow[0]) * k;
+        T.torso[2] += 0.1 * k;
+      }
+    }
+    // Over the line: the winner throws both arms up, the podium pumps a fist, everyone else stands up and eases off.
+    const cheer = p.cheer;
+    if (cheer && !p.hit) {
+      const k = pulse(cheer.t, 0.15, 0.55, 4.5, 5.5) * ground * (1 - Math.min(1, Math.abs(a.slide))), beat = Math.sin(cheer.t * 9);
+      T.drop -= 0.09 * k; T.torso[0] -= 0.2 * k; T.head[0] += 0.08 * k;
+      if (cheer.place === 1) {
+        lerpArr(R, [-0.15, 0, -1.95 - 0.14 * beat], k); lerpArr(L, [-0.15, 0, 1.95 + 0.14 * beat], k);
+        T.elbow[0] += (0.25 - T.elbow[0]) * k; T.elbow[1] += (0.25 - T.elbow[1]) * k;
+        T.drop += 0.03 * beat * k;
+      } else if (cheer.place <= 3) {
+        lerpArr(R, [-1.1 - 0.2 * beat, 0, -0.95], k); T.elbow[0] += (1.5 + 0.35 * beat - T.elbow[0]) * k;
+      } else { lerpArr(R, [0.1, 0, -0.4], k); lerpArr(L, [0.1, 0, 0.4], k); }
+    }
+    T.drop = Math.max(0.05, Math.min(0.61, T.drop));
   }
 
   function poseTargets(m, p, a, mode) {
@@ -1066,7 +1142,9 @@
   }
 
   // Procedural riding pose. p: { dt, steer (-1..1, + = left), drift (-1/0/1), stage, speed, time, mode, runT, jumpK,
-  //   turbo, driftTime, ramp, air, vy (vertical speed), hit, falling }
+  //   turbo, driftTime, ramp, air, vy (vertical speed), hit, falling, slope (of the road ahead, + = uphill), ready (0..1, start
+  //   countdown), jolt ({ power 0..1, side: 1 = contact on the left }, on that frame only), act ({ it, t }: item used t s ago),
+  //   cheer ({ place, t }: finished t s ago) }
   // mode: 'ride' (default), 'stand', 'run' or 'jump' (see poseTargets).
   // Springs give a small overshoot when the rider snaps from one turn into another.
   PB.animateRider = function (m, p) {

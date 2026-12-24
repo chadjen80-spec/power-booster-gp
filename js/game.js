@@ -171,7 +171,11 @@
   }
   window.addEventListener('blur', resetRaceInput);
   window.addEventListener('pagehide', resetRaceInput);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) resetRaceInput(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) resetRaceInput();
+    // no engine droning on behind another app; an offline race that is paused stays silent
+    if (audio.ctx) document.hidden || (race && race.paused && !race.online) ? audio.ctx.suspend() : audio.ctx.resume();
+  });
 
   // ---------------- menu showroom ----------------
   const menu = { scene: new THREE.Scene(), model: null, t: 0, yaw: 0.45, spin: 0, drag: null };   // yaw: showroom turntable angle, spin: its fling speed
@@ -297,6 +301,9 @@
     b.classList.toggle('sel', b.dataset.q === Q.level);
     b.addEventListener('click', () => { if (b.dataset.q === Q.level) return; PB.optimize.setLevel(b.dataset.q); location.reload(); });
   });
+  const showVolume = () => document.querySelectorAll('[data-vol]').forEach(b => b.classList.toggle('sel', +b.dataset.vol === audio.volume));
+  document.querySelectorAll('[data-vol]').forEach(b => b.addEventListener('click', () => { audio.setVolume(+b.dataset.vol); showVolume(); if (!race) { audio.init(); audio.sfx('select'); } }));
+  showVolume();
   $('btn-menu').addEventListener('click', () => { leaveOnline(); goScreen('title'); });
 
   // ---------------- online lobby ----------------
@@ -1552,6 +1559,7 @@
       this.hop = 0; this.bob = Math.random() * 10; this.wallCd = 0;
       this.bounceT = 0; this.bounceH = 0; this.pSpin = 0; this.pShock = 0; this.pBurn = 0;
       this.wrongTime = 0;
+      this.jolt = null; this.act = null; this.cheer = null; this.scrapeT = 0;   // what the rider reacts to (updateModel)
       // jumping / falling
       this.air = false; this.vy = 0; this.airTime = 0; this.onRamp = null;
       this.takeoverJumpY = null;
@@ -1778,6 +1786,9 @@
       this.hop = 0.35; this.hurtCharge(strength > 3 ? 10 : 6);
       if (this.isPlayer) { audio.sfx('bump'); race.shake = Math.max(race.shake, 0.4); }
     }
+
+    // the board hit something in direction (x, z): the rider is thrown that way
+    bumped(power, x, z) { this.jolt = { power, side: Math.sign(x * Math.cos(this.heading) - z * Math.sin(this.heading)) }; }
 
     // taking damage builds the ultimate meter (on top of the usual catch-up boost for racers further back)
     hurtCharge(amount) {
@@ -2045,10 +2056,13 @@
         this.heading += wrapAngle(toward - this.heading) * 0.15;
         this.moveHeading += wrapAngle(this.heading - this.moveHeading) * 0.5;
         if (this.wallCd <= 0) {
+          const power = clamp(Math.abs(this.speed) * (this.stage > 0 ? 0.15 : 0.28) / 22, 0.15, 1);
           this.speed *= this.stage > 0 ? 0.85 : 0.72;
           this.wallCd = 0.35;
-          if (this.isPlayer) { audio.sfx('bump'); race.shake = Math.max(race.shake, 0.2); }
+          this.bumped(power, s.n.x * Math.sign(lat), s.n.z * Math.sign(lat));
+          if (this.isPlayer) { audio.sfx('bump', { vol: 0.5 + 0.7 * power, pan: -0.5 * this.jolt.side }); race.shake = Math.max(race.shake, 0.2); }
         }
+        this.scrapeT = 0.12;
         // scrape sparks against the barrier
         if (Math.abs(this.speed) > 20 && near(this)) {
           const wallPt = this.pos.clone().addScaledVector(s.n, Math.sign(lat) * 1.2).add(new V3(0, 0.8, 0));
@@ -2139,10 +2153,11 @@
         this.turbo = Math.max(this.turbo, (0.5 + Math.min(this.airTime, 1.6) * 0.5) * this.mod('landTurbo')); stat(this, 'air');
         if (this.passive.landTurbo) this.passiveUsed();
       }
+      const drop = clamp(this.airTime, 0.3, 1.2);
       if (near(this)) race.particles.emit(18, { pos: this.pos.clone().add(new V3(0, 0.4, 0)), spread: 7, vel: new V3(0, 3, 0),
         color: 0xffffff, life: 0.5, size: [1.2, 0.3], drag: 3 });
       if (this.isPlayer) {
-        audio.sfx('land');
+        audio.sfx('land', { vol: 0.5 + 0.6 * drop });
         race.shake = Math.max(race.shake, 0.25);
         if (big && this.airTime > 1 + AIR_TIME_EPS) bigMsg('AIR BOOST!', true);
       }
@@ -2215,16 +2230,27 @@
       m.root.position.set(this.pos.x, this.pos.y + 0.35 + Math.sin(this.bob) * 0.12 + hopY + bounceY, this.pos.z);
       // nose follows the road, or the flight arc while airborne
       const pitch = this.air ? -clamp(this.vy * 0.025, -0.4, 0.4) : -Math.asin(clamp(s.t.y, -0.9, 0.9));
-      const nose = pitch - Math.min(this.speed, 140) * 0.0006 - this.stage * 0.02;
+      // ...lifting under power and dipping under the brakes
+      const rider = m.anim, push = this.air || !rider ? 0 : 0.05 * (rider.drive || 0) - 0.07 * (rider.brake || 0);
+      const nose = pitch - Math.min(this.speed, 140) * 0.0006 - this.stage * 0.02 - push;
       m.root.rotation.set(m.root.rotation.x + (nose - m.root.rotation.x) * (1 - Math.exp(-20 * dt)), this.heading, 0);
       // blink while invulnerable after a respawn
       m.root.visible = !(this.respawnT > 0 && Math.floor(this.respawnT * 12) % 2 === 0);
       const flail = this.spin > 0 || this.falling;
       const hit = flail || this.bounceT > 0;
+      this.scrapeT = Math.max(0, this.scrapeT - dt);
+      if (this.act && (this.act.t += dt) > 1) this.act = null;
+      if (this.finished) {
+        if (!this.cheer) this.cheer = { t: 0, place: race.bossMode ? 1 : race.racers.filter(r => r.finished).length };
+        this.cheer.t += dt;
+      }
+      const along = Math.sin(this.heading) * s.flat.x + Math.cos(this.heading) * s.flat.z;   // -1 when facing the wrong way
       PB.animateRider(m, { dt, steer: flail ? Math.sin(race.time * 18) : inp.steer,
         drift: this.drifting ? this.driftDir : 0, driftTime: this.driftTime, stage: this.stage, speed: this.speed, time: race.time,
         turbo: this.turbo > 0, ramp: !!this.onRamp, air: this.air || this.falling || this.bounceT > 0,
-        vy: this.vy, hit, falling: this.falling });
+        vy: this.vy, hit, falling: this.falling, slope: Math.asin(clamp(s.t.y, -0.9, 0.9)) * along,
+        ready: race.phase === 'countdown' ? clamp(1 - (race.cd - GO_AT) / 1.2, 0, 1) : 0, jolt: this.jolt, act: this.act, cheer: this.cheer });
+      this.jolt = null;
       // Bank the rider and board together so neither foot slips through the deck.
       const a = m.anim;
       m.body.rotation.z = -a.lean * (0.24 + 0.065 * Math.abs(a.slide)) * (1 - 0.56 * a.air);
@@ -2524,6 +2550,12 @@
     }
   }
 
+  // how loud and from which side the player hears something at pos
+  function heard(pos) {
+    const p = race.player, dx = pos.x - p.pos.x, dz = pos.z - p.pos.z, d = Math.hypot(dx, dz);
+    const left = dx * Math.cos(p.heading) - dz * Math.sin(p.heading);
+    return { vol: clamp(1.1 - d / 130, 0.12, 1), pan: d > 0.5 ? -0.8 * left / Math.max(d, 6) : 0 };
+  }
   function near(r) { return race.player && r.pos.distanceTo(race.player.pos) < 80; }
 
   // ---------------- projectiles, mines, effects ----------------
@@ -2546,18 +2578,21 @@
 
   // Runs an item for racer r. ev carries everything needed so remote browsers replay the exact same shot.
   function applyItem(r, ev) {
+    r.act = { it: ev.it, t: 0 };
+    const at = r.isPlayer ? null : heard(r.pos);   // where the sound comes from
     const f = new V3(Math.sin(ev.h), 0, Math.cos(ev.h));
     const pos = new V3(ev.x, ev.y, ev.z);
     const loud = r.isPlayer || near(r);
     if (ev.it === 'missile') {
       const target = race.racers.find(q => q.netId === ev.tg) || null;
       spawnProjectile('missile', r, pos.addScaledVector(f, 3).add(new V3(0, 1.3, 0)), Math.max(ev.s + 55, 115), target, ev.pid, ev.h);
-      if (loud) audio.sfx('fire');
+      if (loud) audio.sfx('fire', at);
     } else if (ev.it === 'bomb') {
       spawnProjectile('bomb', r, pos.addScaledVector(f, 3).add(new V3(0, 1.5, 0)), Math.max(ev.s + 80, 160), null, ev.pid, ev.h);   // well ahead of even a boosting thrower
-      if (loud) audio.sfx('fire');
+      if (loud) audio.sfx('throw', at);
     } else if (ev.it === 'mine') {
       spawnMine(r, pos.addScaledVector(f, -4.5), ev.pid);
+      if (loud) audio.sfx('drop', at);
     } else if (ev.it === 'shield') {
       r.shield = 10; if (r.isPlayer) audio.sfx('shield');
     } else if (ev.it === 'turbo') {
@@ -2660,7 +2695,7 @@
       spawnBurst(b, 0xffe14a, 4);
       tgt.takeHit('shock');   // only acts on the target's own browser; a shield or Shadow Veil stops it
     }
-    if (near(src) || (tgt && near(tgt))) audio.sfx('boom');
+    if (near(src) || (tgt && near(tgt))) audio.sfx('boom', heard((tgt || src).pos));
   }
 
   // EMP: a bolt from the sky onto the racer, a flash of sparks, and the rider keeps crackling while shocked (see crackle())
@@ -2719,7 +2754,7 @@
         if (!veiled(q)) empStrike(q);   // everyone sees the bolt; the hit itself lands on q's own browser
         q.takeHit('shock');
         if (q.isPlayer) race.flash = Math.max(race.flash, 0.3);
-        if (near(q)) audio.sfx('boom');
+        if (near(q)) audio.sfx('boom', heard(q.pos));
       }
     }
   }
@@ -3019,7 +3054,7 @@
     race.particles.emit(45, { pos, spread: radius * 2.2, vel: new V3(0, radius * 1.2, 0), color: c => c.setHSL(0.02 + Math.random() * 0.1, 1, 0.5 + Math.random() * 0.2),
       life: 0.7, size: [radius * 0.9, radius * 0.2], drag: 3, jitter: radius * 0.4 });
     race.particles.emit(25, { pos, spread: radius * 4, vel: new V3(0, radius * 2, 0), color: 0xffe080, life: 1.0, size: [0.5, 0.1], grav: -25, drag: 0.5 });
-    if (race.player.pos.distanceTo(pos) < 120) { audio.sfx('boom'); race.shake = Math.max(race.shake, 0.4 * (1 - race.player.pos.distanceTo(pos) / 120)); }
+    if (race.player.pos.distanceTo(pos) < 120) { audio.sfx('boom', heard(pos)); race.shake = Math.max(race.shake, 0.4 * (1 - race.player.pos.distanceTo(pos) / 120)); }
   }
 
   function spawnBurst(pos, color, size) {
@@ -3204,7 +3239,13 @@
         const wa = !a.auth ? 0 : b.stage > a.stage ? 1.6 : 1, wb = !b.auth ? 0 : a.stage > b.stage ? 1.6 : 1;
         a.pos.x -= nx * push * wa; a.pos.z -= nz * push * wa;
         b.pos.x += nx * push * wb; b.pos.z += nz * push * wb;
-        if ((a.isPlayer || b.isPlayer) && race.time - (race.lastBump || 0) > 0.3) { audio.sfx('bump'); race.lastBump = race.time; }
+        // both riders are thrown toward the contact, once per knock and not all the while they rub along
+        const power = clamp(0.3 + Math.abs(a.speed - b.speed) / 60, 0.3, 0.8);
+        if (race.time - (a.bumpAt || 0) > 0.4) a.bumped(power, nx, nz);
+        if (race.time - (b.bumpAt || 0) > 0.4) b.bumped(power, -nx, -nz);
+        a.bumpAt = b.bumpAt = race.time;
+        const me = a.isPlayer ? a : b.isPlayer ? b : null;
+        if (me && race.time - (race.lastBump || 0) > 0.3) { audio.sfx('bump', { vol: 0.5 + 0.6 * power, pan: heard((me === a ? b : a).pos).pan }); race.lastBump = race.time; }
       }
     }
   }
@@ -4125,9 +4166,23 @@
     updateCamera(dt);
     updatePostFX(dt);
     updateHUD(dt);
-    audio.setEngine(race.player.speed, race.player.stage);
+    audio.setEngine(race.player.speed, race.player.stage, engineState());
     pressed.clear();
     renderScene(race.scene);
+  }
+
+  // what the player's board is doing, and the two nearest rivals to hear going by
+  function engineState() {
+    const p = race.player, a = p.model.anim || {}, rivals = [];
+    for (const r of race.racers) {
+      if (r === p || r.stage === 4 && r.def.ult === 'veil') continue;
+      const d = r.pos.distanceTo(p.pos);
+      if (d < 45) rivals.push({ r, d });
+    }
+    rivals.sort((x, y) => x.d - y.d);
+    return { air: p.air || p.falling, drift: p.drifting,
+      brake: a.brake || 0, scrape: p.scrapeT > 0,
+      rivals: rivals.slice(0, 2).map(({ r, d }) => Object.assign(heard(r.pos), { d, speed: r.speed, stage: r.stage })) };
   }
 
   PB.getRace = () => race; // debug hooks
