@@ -12,3 +12,13 @@ test('the gems badge and the top-up screen have styles', () => {
     assert.match(css, new RegExp(`\\.${c}\\s*\\{`), `.${c} has no rule in style.css`);
   }
 });
+
+// "+360" in the gems history once took the size of the race position (.pos) and ran off the panel
+test('amounts in the gems history use class names of their own', () => {
+  const css = read('css/style.css'), m = /x\.delta < 0 \? '(\w+)' : '(\w+)'/.exec(read('js/game.js'));
+  assert.ok(m);
+  for (const c of m.slice(1)) {
+    assert.match(css, new RegExp(`\\.tu-history li b\\.${c}\\s*\\{`));
+    assert.doesNotMatch(css, new RegExp(`(^|[\\s,}])\\.${c}[\\s,{]`, 'm'), `.${c} is also a general rule`);
+  }
+});

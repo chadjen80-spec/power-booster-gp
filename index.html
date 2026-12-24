@@ -294,13 +294,25 @@
     <div id="ai-track" class="ai-track hidden" role="dialog" aria-labelledby="ai-title">
       <div class="ai-box">
         <h3 id="ai-title">✨ ให้ AI ออกแบบด่าน</h3>
-        <p class="ai-sub">พิมพ์บอกว่าอยากได้ด่านแบบไหน AI (Claude โดย Anthropic) จะออกแบบเส้นทาง ความสูง ความกว้าง จุดกระโดด และธีมให้ แล้วลงแข่งได้ทันที</p>
-        <textarea id="ai-prompt" maxlength="300" rows="3" placeholder="เช่น ด่านภูเขาไฟ โค้งหักศอกเยอะ มีกระโดดข้ามลาวา 3 จุด"></textarea>
+        <p class="ai-sub">พิมพ์บอกว่าอยากได้ด่านแบบไหน AI (Claude โดย Anthropic) จะออกแบบเส้นทาง ความสูง ความกว้าง จุดกระโดด ธีม สภาพอากาศ และอุปสรรคให้ แล้วลงแข่งได้ทันที</p>
+        <textarea id="ai-prompt" maxlength="300" rows="3" placeholder="เช่น ภูเขาไฟตอนกลางคืน อุกกาบาตตก โค้งหักศอกเยอะ มีหินกลิ้งขวางทาง"></textarea>
         <div class="ai-ideas">
           <button class="chip" data-idea="สนามรูปหัวใจริมทะเล โค้งกว้าง เหมาะกับมือใหม่">💗 หัวใจริมทะเล</button>
           <button class="chip" data-idea="เมืองนีออนยามค่ำ ทางตรงยาวมาก ๆ สลับโค้งหักศอก ซิ่งสุดทาง">🌃 นีออนทางตรงยาว</button>
           <button class="chip" data-idea="ถนนลอยฟ้าเหนือเมฆ กระโดดข้ามช่องว่างเยอะ ๆ ท้าทายสุด ๆ">☁️ กระโดดลอยฟ้า</button>
           <button class="chip" data-idea="ภูเขาน้ำแข็ง ถนนคดเคี้ยวเหมือนงู ขึ้นลงเนิน">🐍 งูน้ำแข็ง</button>
+        </div>
+        <div class="ai-ideas ai-adds">
+          <span>เพิ่มเข้าไป:</span>
+          <button class="chip" data-add="ฝนตก">🌧️ ฝนตก</button>
+          <button class="chip" data-add="หิมะตก">🌨️ หิมะตก</button>
+          <button class="chip" data-add="อุกกาบาตตก">☄️ อุกกาบาต</button>
+          <button class="chip" data-add="พายุฟ้าผ่า">⛈️ ฟ้าผ่า</button>
+          <button class="chip" data-add="พายุทราย">🏜️ พายุทราย</button>
+          <button class="chip" data-add="ทอร์นาโด">🌪️ ทอร์นาโด</button>
+          <button class="chip" data-add="ประตูเลเซอร์">🔴 เลเซอร์</button>
+          <button class="chip" data-add="หินกลิ้งขวางทาง">🪨 หินกลิ้ง</button>
+          <button class="chip" data-add="ตอนกลางคืน">🌙 กลางคืน</button>
         </div>
         <div id="ai-msg" class="ai-msg" aria-live="polite"></div>
         <div class="row">
@@ -557,6 +569,7 @@
 <script src="js/econ.js"></script>
 <script src="js/profile.js"></script>
 <script src="js/tracks.js"></script>
+<script src="js/hazards.js"></script>
 <script src="js/track.js"></script>
 <script src="js/game.js"></script>
 <script src="js/touch.js"></script>

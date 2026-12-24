@@ -233,7 +233,7 @@
   }
 
   PB.buildTrack = function (def, scene) {
-    const th = THEMES[def.theme];
+    const th = PB.hazards.themed(THEMES[def.theme], def);   // AI-designed tracks can set the sky and the weather
     const W = def.width;
     const curve = makeCurve(def);
     const length = curve.getLength();
@@ -291,6 +291,7 @@
     // --- road ---
     const tex = roadTexture(th.road);
     const roadMat = new THREE.MeshStandardMaterial({ map: tex.map, roughness: 0.8, metalness: 0.1 });
+    if (th.wet) { roadMat.color.setHex(0xa4acb8); roadMat.roughness = 0.35; }   // rain: darker and shiny
     if (th.road.glow) { roadMat.emissive = new THREE.Color(0xffffff); roadMat.emissiveMap = tex.glow; roadMat.emissiveIntensity = th.road.glow; }
     const road = new THREE.Mesh(ribbon(samples, N,
       s => s.p.clone().addScaledVector(s.n, W + 1.5).add(new V3(0, 0.02, 0)),
@@ -657,7 +658,7 @@
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     samples.forEach(s => { minX = Math.min(minX, s.p.x); maxX = Math.max(maxX, s.p.x); minZ = Math.min(minZ, s.p.z); maxZ = Math.max(maxZ, s.p.z); });
 
-    return { def, samples, N, W, length, group, sun, sunOffset, sky, pads, boxSpots, nearest, lateral, heightAt, groundAt, safeIdx,
+    return { def, samples, N, W, length, group, sun, hemi, sunOffset, sky, inTunnel: i => !tun.open && inTunnel(i), pads, boxSpots, nearest, lateral, heightAt, groundAt, safeIdx,
       gaps, ramps, holes, startLights,
       bounds: { minX, maxX, minZ, maxZ }, theme: th };
   };

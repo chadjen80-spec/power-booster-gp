@@ -47,6 +47,20 @@
     s.start(t); s.stop(t + dur);
   };
 
+  // weather heard all race long: rain, wind or a low rumble; null stops it
+  const AMBIENCE = { rain: ['highpass', 1800, 0.05], storm: ['highpass', 1100, 0.085], blizzard: ['bandpass', 520, 0.16], sandstorm: ['bandpass', 420, 0.15], snow: ['bandpass', 380, 0.05], ash: ['lowpass', 160, 0.14] };
+  A.ambience = function (kind) {
+    if (A.amb) { try { A.amb.s.stop(); } catch (e) { /* already stopped */ } A.amb.g.disconnect(); A.amb = null; }
+    const a = AMBIENCE[kind];
+    if (!a || !A.ctx) return;
+    const s = A.ctx.createBufferSource(), f = A.ctx.createBiquadFilter(), g = A.ctx.createGain();
+    s.buffer = A.noiseBuf; s.loop = true;
+    f.type = a[0]; f.frequency.value = a[1];
+    g.gain.setValueAtTime(0, A.ctx.currentTime); g.gain.linearRampToValueAtTime(a[2], A.ctx.currentTime + 1.5);
+    s.connect(f); f.connect(g); g.connect(A.master); s.start();
+    A.amb = { s, g };
+  };
+
   A.sfx = function (name) {
     switch (name) {
       case 'count': A.beep(440, 0.25, 'square', 0.15); break;

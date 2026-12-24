@@ -1300,7 +1300,7 @@
       : kind === 'topup' ? `เติมแพ็ก ${((pay.products[what] || {}).gems || 0).toLocaleString()} 💎${x2 ? ' (x2 ครั้งแรก)' : ''}`
       : kind === 'refund' ? `คืนเงินแพ็ก ${((pay.products[what] || {}).gems || 0).toLocaleString()} 💎` : x.reason;
     const when = new Date(x.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
-    return `<li><span>${esc(label)}</span><small>${when}</small><b class="${x.delta < 0 ? 'neg' : 'pos'}">${x.delta > 0 ? '+' : ''}${x.delta.toLocaleString()}</b></li>`;
+    return `<li><span>${esc(label)}</span><small>${when}</small><b class="${x.delta < 0 ? 'out' : 'in'}">${x.delta > 0 ? '+' : ''}${x.delta.toLocaleString()}</b></li>`;
   }
   function renderTopup() {
     showGems();
@@ -1358,6 +1358,13 @@
   }
   $('ai-close').addEventListener('click', () => { if (!$('ai-go').dataset.busy) $('ai-track').classList.add('hidden'); });
   document.querySelectorAll('[data-idea]').forEach(b => b.addEventListener('click', () => { audio.sfx('select'); $('ai-prompt').value = b.dataset.idea; }));
+  // weather and hazard chips add to what is typed, so they can be combined
+  document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
+    audio.sfx('select');
+    const box = $('ai-prompt'), has = box.value.trim();
+    if (has.includes(b.dataset.add)) return;
+    box.value = (has ? has + ' ' : 'ด่านที่มี').concat(b.dataset.add).slice(0, 300);
+  }));
   $('ai-go').addEventListener('click', async () => {
     const prompt = $('ai-prompt').value.trim();
     if (prompt.length < 3) { $('ai-msg').textContent = 'พิมพ์บอกก่อนว่าอยากได้ด่านแบบไหน'; return; }
@@ -1409,6 +1416,9 @@
       ctx.fillStyle = gr; ctx.fillRect(0, 0, 280, 200);
       drawPath(ctx, pts, 280, 200, 22, t.theme === 'neon' ? '#22f0ff' : '#ffffff', 7);
       d.appendChild(cv);
+      // sky, weather and hazards of an AI-designed track, as small icons over the map
+      const tags = PB.hazards.tags(t);
+      if (tags.length) d.insertAdjacentHTML('beforeend', `<div class="tr-tags">${tags.map(g => `<span title="${esc(g.th)}">${g.icon}</span>`).join('')}</div>`);
       d.insertAdjacentHTML('beforeend', `<h3>${esc(t.name)}</h3><div class="th">${esc(t.th)}</div><p>${esc(t.desc || '')}</p>`);
       if (t.ai) {
         // made by the AI Track Designer: labelled as such, with what the player asked for, and can be removed
@@ -1841,6 +1851,7 @@
         const d = (h.idx - this.idx + N) % N, need = h.r + 2.5;
         if (d > 1 && d < 50 && Math.abs(lane - h.lat) < need) lane = h.lat + Math.sign(lane - h.lat || -h.lat) * need;
       }
+      if (race.hz) lane = race.hz.avoid(this, lane);   // meteors, barriers... on AI-designed tracks
       const tx = s.p.x + s.n.x * lane, tz = s.p.z + s.n.z * lane;
       const desired = Math.atan2(tx - this.pos.x, tz - this.pos.z);
       // steer by where we're actually travelling, so bots counter-steer their slides on ice
@@ -3271,6 +3282,7 @@
 
     buildStandingsList();
     audio.startEngine();
+    if ((tdef.hazards && tdef.hazards.length) || tdef.weather) race.hz = PB.hazards.create(tdef, { race, track, scene, camera, audio, diff: state.diff, spawnFire, explode, spawnBurst, makeBolt, bigMsg });
     snapCamera();
     if (opts.boss) bigMsg('หนีให้ถึง GOAL!', true); else bigMsg('', false);
     if (opts.tutorial) tutorialStart();
@@ -3285,6 +3297,7 @@
     stopUltArt(); hudCache.artId = null;
     document.body.classList.remove('boss-mode');
     audio.stopEngine();
+    if (race.hz) { race.hz.dispose(); race.hz = null; }
     race.lines.dispose();
     for (const r of race.racers) clearEmp(r);
     race.scene.remove(camera);
@@ -4088,6 +4101,7 @@
     if (race.bossMode) updateBoss(raceDt);
     if (race.tutorial) updateTutorial(raceDt);
     updateWorldObjects(dt);
+    if (race.hz) race.hz.update(dt);
     race.particles.update(dt);
 
     // theme animation
