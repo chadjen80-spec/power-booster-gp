@@ -52,6 +52,7 @@
   const EMP_DELAY = 10;                          // seconds an EMP counts down over each target's head before it strikes
   const BOOST_MIN = 20;                          // gauge % needed for a short Lv.1-only boost
   const GRAVITY = 34;
+  const AIR_TIME_EPS = 1e-9;   // ignore accumulated frame-time roundoff at landing thresholds
   const FALL_DURATION = 1.3;   // seconds before returning to the road
   const MINE_SIZE = 2.7, MINE_HIT = 3.5;   // TNT crate edge and pick-up radius
   const BOUNCE_T = 0.6;
@@ -660,6 +661,8 @@
       r.handoffState = null;
       if (race.phase !== 'countdown') {
         if (r.net.pending) r.updateRemote(0, race.track, true);
+        // The flight timer and vertical speed correspond to the reported height.
+        r.takeoverJumpY = r.air && !r.glided && !r.falling && Number.isFinite(r.net.y) ? r.net.y : null;
         // The server identifies the controller separately from the bot it drives.
         const { botItem, botWait, botRoll, controller } = r.net;
         if (race.items && !r.finished && controller !== r.netId && !r.item && r.rolling <= 0) {
@@ -758,13 +761,13 @@
   const flamePref = (() => { try { return JSON.parse(localStorage.getItem(FLAME_KEY)) || {}; } catch (e) { return {}; } })();
   const flameOn = id => (typeof flamePref[id] === 'boolean' ? flamePref[id] : PB.shop.skin === 'default');
   // a racer's def in a skin, with the mastery jet colour on top when it is unlocked and on
-  function dressAs(c, skin, level, flame) {
-    const def = PB.shop.dress(c, skin), look = RULES.masteryLook(c.id, level || 0);
+  function dressAs(c, skin, level, flame, outfit) {
+    const def = PB.shop.dress(c, skin, outfit), look = RULES.masteryLook(c.id, level || 0);
     return flame && look.flame !== null ? Object.assign({}, def, { flame: look.flame, rainbow: false }) : def;
   }
-  const myDress = c => dressAs(c, PB.shop.skin, PB.pass.mastery(c.id).level, flameOn(c.id));
+  const myDress = c => dressAs(c, PB.shop.skin, PB.pass.mastery(c.id).level, flameOn(c.id), PB.shop.outfit(c.id));
   // what the server is told about our racer (it looks the mastery level up itself)
-  const myRacer = () => { const c = PB.CHARACTERS[state.charIdx]; return { char: c.id, skin: PB.shop.skin, mf: flameOn(c.id) }; };
+  const myRacer = () => { const c = PB.CHARACTERS[state.charIdx]; return { char: c.id, skin: PB.shop.skin, outfit: PB.shop.outfit(c.id), mf: flameOn(c.id) }; };
   function masteryRewardText(id, level) {
     const rw = RULES.masteryReward(id, level);
     if (!rw) return '';
@@ -846,7 +849,8 @@
 
   // ---------------- shop ----------------
   // the showroom model wears whichever skin is picked in the grid, so it can be tried before buying
-  const shopUI = { sel: PB.shop.skin };
+  // tab 'board': board skins, for every racer; tab 'outfit': clothes, for one racer at a time (shopUI.char)
+  const shopUI = { tab: 'board', sel: PB.shop.skin, char: '' };
   const hex = n => '#' + n.toString(16).padStart(6, '0');
   const showCoins = () => document.querySelectorAll('[data-coins]').forEach(e => { e.textContent = PB.shop.coins.toLocaleString(); });
   PB.shop.onChange(showCoins);
@@ -854,9 +858,60 @@
   // color chip for a skin: board / stripe / flame on the current character
   function swatch(id) {
     const k = PB.shop.find(id), d = PB.shop.dress(PB.CHARACTERS[state.charIdx], id);
+    const chip = PB.looks.deckChip(k);
+    if (chip) return `url(${chip}) center/cover`;
     return k.rainbow ? 'linear-gradient(135deg,#ff3a3a,#ffd23a,#3aff7a,#22c0ff,#b03aff)'
       : `linear-gradient(135deg,${hex(d.board)} 55%,${hex(d.boardAccent)} 55% 75%,${hex(d.flame)} 75%)`;
   }
+  const shopChar = () => PB.CHARACTERS.find(c => c.id === shopUI.char) || PB.CHARACTERS[state.charIdx];
+  // pictures of a racer in each outfit, drawn once
+  const outfitPics = {};
+  function outfitPic(c, id) {
+    if (!outfitPics[c.id]) {
+      const ids = [''].concat(RULES.OUTFITS.filter(o => o.char === c.id).map(o => o.id)), pics = PB.renderPortraits(ids.map(o => PB.shop.dress(c, 'default', o)));
+      outfitPics[c.id] = Object.fromEntries(ids.map((o, i) => [o, pics[i]]));
+    }
+    return outfitPics[c.id][id];
+  }
+  function buildOutfitGrid() {
+    const c = shopChar(), worn = PB.shop.outfit(c.id);
+    $('shop-chars').innerHTML = PB.CHARACTERS.map(h => `<button class="${h.id === c.id ? 'sel' : ''}" data-char="${h.id}" title="${h.name}"><img src="${portraits[h.id] || ''}" alt="${h.name}"></button>`).join('');
+    $('shop-chars').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { audio.sfx('select'); shopUI.char = b.dataset.char; pickOutfit(PB.shop.outfit(shopUI.char)); }));
+    $('shop-grid').innerHTML = [{ id: '', name: 'ชุดประจำตัว', rarity: 'common' }].concat(PB.shop.outfitsOf(c.id)).map(k => {
+      const tag = k.id === worn ? '✔ ใส่อยู่' : !k.id || PB.shop.owns(k.id) ? 'มีแล้ว' : k.gem ? `💎 ${gemPrice(k.id).toLocaleString()}` : `🪙 ${k.price.toLocaleString()}`;
+      return `<div class="shop-card r-${k.rarity}${k.id === shopUI.sel ? ' sel' : ''}" data-skin="${k.id}">` +
+        `<img class="sw" src="${outfitPic(c, k.id)}" alt=""><div class="nm">${k.name}</div><div class="pr">${tag}</div></div>`;
+    }).join('');
+    $('shop-grid').querySelectorAll('.shop-card').forEach(d => d.addEventListener('click', () => { audio.sfx('select'); pickOutfit(d.dataset.skin); }));
+  }
+  // the price or state on the big button, shared by both tabs
+  function shopAct(k, worn, owned) {
+    const act = $('btn-shop-act');
+    act.disabled = worn;
+    act.textContent = worn ? '✔ ใส่อยู่' : owned ? (k.char || !k.id ? 'ใส่ชุดนี้' : 'ใส่สกินนี้')
+      : k.gem ? `${PB.account.isGuest() ? '🔒 ' : ''}ซื้อ 💎 ${gemPrice(k.id).toLocaleString()}` : `ซื้อ 🪙 ${k.price.toLocaleString()}`;
+  }
+  function pickOutfit(id) {
+    const c = shopChar(), k = RULES.outfit(id) || { id: '', name: 'ชุดประจำตัว', rarity: 'common' };
+    shopUI.sel = k.id; shopUI.char = c.id;
+    $('shop-name').textContent = k.name;
+    $('shop-rarity').textContent = `${c.name} • ${PB.RARITY[k.rarity]}`;
+    $('shop-rarity').className = 'shop-rarity r-' + k.rarity;
+    $('shop-msg').textContent = '';
+    shopAct(k, k.id === PB.shop.outfit(c.id), !k.id || PB.shop.owns(k.id));
+    buildOutfitGrid();
+    setMenuModel(PB.shop.dress(c, PB.shop.skin, k.id));
+  }
+  function shopTab(tab) {
+    shopUI.tab = tab;
+    document.querySelectorAll('#shop-tabs button').forEach(b => b.classList.toggle('sel', b.dataset.tab === tab));
+    $('shop-chars').classList.toggle('hidden', tab !== 'outfit');
+    $('shop-grid').classList.toggle('outfits', tab === 'outfit');
+    $('shop-sub').textContent = tab === 'outfit' ? 'ชุดและเครื่องประดับ • เลือกแยกได้ทุกตัวละคร • ไม่เพิ่มความเร็ว' : 'สกินบอร์ด + ไฟ Booster • ใช้ได้กับทุกตัวละคร • ไม่เพิ่มความเร็ว';
+    $('shop-grid').scrollTop = 0;
+    if (tab === 'outfit') pickOutfit(PB.shop.outfit(shopChar().id)); else pickSkin(PB.shop.skin);
+  }
+  document.querySelectorAll('#shop-tabs button').forEach(b => b.addEventListener('click', () => { audio.sfx('select'); shopTab(b.dataset.tab); }));
   function buildShopGrid() {
     const grid = $('shop-grid');
     grid.innerHTML = PB.shop.shown().map(k => {
@@ -869,21 +924,18 @@
     grid.querySelectorAll('.shop-card').forEach(c => c.addEventListener('click', () => { audio.sfx('select'); pickSkin(c.dataset.skin); }));
   }
   function pickSkin(id) {
+    if (shopUI.tab === 'outfit') { pickOutfit(id); return; }
     shopUI.sel = id;
     const k = PB.shop.find(id);
     $('shop-name').textContent = k.name;
     $('shop-rarity').textContent = PB.RARITY[k.rarity];
     $('shop-rarity').className = 'shop-rarity r-' + k.rarity;
     $('shop-msg').textContent = '';
-    const act = $('btn-shop-act');
-    if (id === PB.shop.skin) { act.textContent = '✔ ใส่อยู่'; act.disabled = true; }
-    else if (PB.shop.owns(id)) { act.textContent = 'ใส่สกินนี้'; act.disabled = false; }
-    else if (k.gem) { act.textContent = `${PB.account.isGuest() ? '🔒 ' : ''}ซื้อ 💎 ${gemPrice(id).toLocaleString()}`; act.disabled = false; }
-    else { act.textContent = `ซื้อ 🪙 ${k.price.toLocaleString()}`; act.disabled = false; }
+    shopAct(k, id === PB.shop.skin, PB.shop.owns(id));
     buildShopGrid();
-    setMenuModel(PB.shop.dress(PB.CHARACTERS[state.charIdx], id));
+    setMenuModel(PB.shop.dress(PB.CHARACTERS[state.charIdx], id, PB.shop.outfit(PB.CHARACTERS[state.charIdx].id)));
   }
-  function openShop() { pickSkin(PB.shop.skin); }
+  function openShop() { shopUI.char = PB.CHARACTERS[state.charIdx].id; shopTab(shopUI.tab); }
   const gemPrice = id => PB.pay.gemItems[id] || 0;
   // a gem skin: the server takes the gems, then the skin is given and worn
   async function buyWithGems(id) {
@@ -906,6 +958,11 @@
   }
   $('btn-shop-act').addEventListener('click', async () => {
     const id = shopUI.sel, k = PB.shop.find(id), act = $('btn-shop-act');
+    if (shopUI.tab === 'outfit' && !id) {   // back to the racer's own clothes
+      PB.shop.takeOff(shopUI.char); audio.sfx('finish'); pickSkin(''); $('shop-msg').textContent = 'กลับมาใส่ชุดประจำตัวแล้ว';
+      if (PB.net.room) PB.net.send({ t: 'setChar', ...myRacer(), tune: myTune() });
+      return;
+    }
     if (!PB.shop.owns(id) && k.gem) { buyWithGems(id); return; }
     if (PB.shop.owns(id)) PB.shop.equip(id);
     else {
@@ -921,7 +978,7 @@
     }
     audio.sfx('finish');
     pickSkin(id);
-    $('shop-msg').textContent = 'ใส่สกินแล้ว!';
+    $('shop-msg').textContent = k.char ? 'ใส่ชุดแล้ว!' : 'ใส่สกินแล้ว!';
     if (PB.net.room) PB.net.send({ t: 'setChar', ...myRacer(), tune: myTune() });
   });
 
@@ -1134,7 +1191,7 @@
     const i = PB.CHARACTERS.findIndex(c => c.id === id);
     if (i < 0) return;
     state.charIdx = i;
-    setMenuModel(PB.shop.dress(PB.CHARACTERS[i], PB.shop.skin));
+    setMenuModel(PB.shop.dress(PB.CHARACTERS[i], PB.shop.skin, PB.shop.outfit(id)));
   }
   $('ob-next').addEventListener('click', () => { if (ob.char) { ob.step = 2; audio.sfx('select'); renderOnboard(); } });
   async function saveOnboard() {
@@ -1482,6 +1539,7 @@
       this.wrongTime = 0;
       // jumping / falling
       this.air = false; this.vy = 0; this.airTime = 0; this.onRamp = null;
+      this.takeoverJumpY = null;
       this.falling = false; this.fallT = 0; this.respawnT = 0;
       this.moveHeading = this.heading;   // travel direction; lags the nose on slippery tracks
       this.passive = PASSIVES[def.id] || {}; this.passiveT = 0;   // passiveT: seconds the HUD keeps showing it at work
@@ -1536,7 +1594,10 @@
       // Only a full-gauge boost can chain into an ultimate after a bot takes over.
       const boostKind = this.stage === 3 && this.freeBoost ? 'free'
         : this.stage === 1 && this.boostMax === 1 ? 'short' : undefined;
-      return { id: this.netId, x: r2(this.pos.x), y: r2(this.pos.y), z: r2(this.pos.z), h: r2(this.heading), s: r2(this.speed),
+      // A rounded height or vertical speed can change a landing reward after takeover.
+      const jumping = this.air && !this.glided && !this.falling;
+      const y = jumping ? (this.takeoverJumpY ?? this.pos.y) : r2(this.pos.y);
+      return { id: this.netId, x: r2(this.pos.x), y, z: r2(this.pos.z), h: r2(this.heading), s: r2(this.speed),
         sl: slip || undefined,
         botItem, botWait: botItem ? this.aiItemTimer : undefined, botRoll,
         bk: boostKind, u: this.def.ult ? this.ult : undefined, g: this.gauge,
@@ -1548,10 +1609,10 @@
         // Wind Glide can land before Lv.4 ends. A later ramp jump is a normal jump.
         gl: this.air && this.glided && !this.falling ? 1 : undefined,
         // Keep the full jump duration across takeover, even near the 0.6 s reward threshold.
-        airT: this.air && !this.glided && !this.falling ? this.airTime : undefined,
+        airT: jumping ? this.airTime : undefined,
         // Preserve the exact respawn frame if a bot takes over mid-fall.
         fallT: this.falling ? this.fallT : undefined,
-        a: this.falling ? 2 : this.air ? 1 : 0, vy: r2(this.vy), rt: r2(this.respawnT) };
+        a: this.falling ? 2 : this.air ? 1 : 0, vy: jumping ? this.vy : r2(this.vy), rt: r2(this.respawnT) };
     }
 
     // follow the latest network state: extrapolate along the reported velocity and ease toward it
@@ -1809,6 +1870,10 @@
     update(dt, track, canControl, frameDt = dt) {
       // Network interpolation follows the full frame even when local movement starts mid-frame.
       if (!this.auth) { this.updateRemote(frameDt, track); return; }
+      if (this.takeoverJumpY !== null) {
+        if (this.air && !this.falling && !this.glided) this.pos.y = this.takeoverJumpY;
+        this.takeoverJumpY = null;
+      }
       const inp = this.input;
       const N = track.N;
       // --- item roulette ---
@@ -1902,12 +1967,15 @@
       if (!canControl) throttle = 0;
       if (this.stage > 0 || this.turbo > 0) throttle = Math.max(throttle, 1);   // boosting always pushes forward
       else if (this.air) throttle = 0;                                          // no grip in the air: just coast
-      if (throttle && !(inp.brake && this.stage === 0)) {
+      const brake = inp.brake && !this.air;   // keep the input held, but braking and reverse need ground contact
+      if (throttle && !(brake && this.stage === 0)) {
         const a = this.accel * (this.stage > 0 ? 1.4 + this.stage * 0.3 : 1) * (this.turbo > 0 ? 2 : 1);
         if (this.speed < top) this.speed = Math.min(top, this.speed + a * dt * (this.speed < 0 ? 3 : 1));
-      } else if (inp.brake && canControl && this.spin <= 0) {
-        this.speed -= (this.speed > 0 ? 75 : 22) * dt;
-        this.speed = Math.max(this.speed, -18);
+      } else if (brake && canControl && this.spin <= 0) {
+        // Holding both controls brakes to a stop. Only brake alone requests reverse.
+        const braking = 75 * dt;
+        if (inp.throttle) this.speed -= clamp(this.speed, -braking, braking);
+        else this.speed = Math.max(-18, this.speed - (this.speed > 0 ? braking : 22 * dt));
       } else {
         const drag = (this.air ? 3 : 14) * dt;
         this.speed = Math.abs(this.speed) < drag ? 0 : this.speed - Math.sign(this.speed) * drag;
@@ -1943,6 +2011,7 @@
       // --- move --- (on ice the travel direction catches up with the nose slowly, so the board slides)
       const grip = Math.min(track.theme.grip || 30, this.icy > 0 ? 2.5 : 99);   // Ice Road: the board slides
       if (!this.air) this.moveHeading += wrapAngle(this.heading - this.moveHeading) * Math.min(1, grip * dt * (this.drifting ? 0.7 : 1));
+      const prevX = this.pos.x, prevZ = this.pos.z;
       this.pos.x += Math.sin(this.moveHeading) * this.speed * dt;
       this.pos.z += Math.cos(this.moveHeading) * this.speed * dt;
 
@@ -1974,20 +2043,42 @@
       // --- ground: ramps launch, gaps and holes drop you ---
       const g = track.groundAt(this.pos, this.idx);
       if (this.air) {
-        this.vy -= GRAVITY * (this.glided && this.stage === 4 ? 0.25 : 1) * dt;   // Wind Glide floats
-        this.pos.y += this.vy * dt;
-        this.airTime += dt;
-        if (!g.hole && this.pos.y <= g.y) this.landed(g.y);
-        else if (g.hole === 'gap' && this.pos.y < g.y - 1.2) this.startFall();
-        else if (g.hole === 'pit' && this.pos.y < g.y + 0.2) this.startFall();
+        const gravity = GRAVITY * (this.glided && this.stage === 4 ? 0.25 : 1);
+        const y = this.pos.y, vy = this.vy;
+        this.pos.y = y + (vy - 0.5 * gravity * dt) * dt;
+        this.vy -= gravity * dt;
+        if (!g.hole && (this.pos.y < g.y || (this.vy <= 0 && this.pos.y <= g.y + 1e-9))) {
+          // Solve contact against the slope between the two road samples.
+          // Across a gap the first known solid surface is at the end of the step.
+          const from = track.groundAt({ x: prevX, z: prevZ }, prevIdx);
+          const height = y - from.y;
+          let flight = from.hole ? dt : 0;
+          if (!from.hole && height >= 0 && dt > 0) {
+            const v = vy - (g.y - from.y) / dt;
+            const impact = Math.sqrt(v * v + 2 * gravity * height);
+            const hit = v < 0 ? 2 * height / (impact - v) : (v + impact) / gravity;
+            flight = Math.min(dt, hit);
+          }
+          this.airTime += flight;
+          this.landed(g.y);
+        } else {
+          this.airTime += dt;
+          if (g.hole === 'gap' && this.pos.y < g.y - 1.2) this.startFall();
+          else if (g.hole === 'pit' && this.pos.y < g.y + 0.2) this.startFall();
+        }
       } else if (g.hole === 'pit') {
         this.startFall();                                  // pits swallow you whatever your speed
+      } else if (this.onRamp && !g.ramp && this.speed > 12 &&
+                 (this.pos.x - prevX) * s.flat.x + (this.pos.z - prevZ) * s.flat.z > 0) {
+        // A forward exit can cross the lip and reach the gap in one step.
+        this.pos.y = this.onRamp.lipY ?? this.pos.y;
+        this.launch();
       } else if (g.hole) {
         this.air = true; this.vy = 0; this.airTime = 0;   // rolled off the edge of a gap
+        this.onRamp = null;
       } else {
         if (g.ramp) this.pos.y = g.y;
         else this.pos.y += (g.y - this.pos.y) * Math.min(1, 14 * dt);
-        if (this.onRamp && !g.ramp && this.speed > 12) this.launch();
         this.onRamp = g.ramp;
       }
 
@@ -2016,6 +2107,7 @@
     }
 
     launch() {
+      this.takeoverJumpY = null;
       this.air = true; this.onRamp = null; this.airTime = 0; this.drifting = false;
       this.vy = 6 + this.speed * 0.2;
       if (this.isPlayer) audio.sfx('jump');
@@ -2024,7 +2116,7 @@
     // hang time pays out a landing boost, like CTR
     landed(groundY) {
       this.air = false; this.pos.y = groundY; this.vy = 0;
-      const big = this.airTime > 0.6 && this.spin <= 0 && !this.glided;
+      const big = this.airTime > 0.6 + AIR_TIME_EPS && this.spin <= 0 && !this.glided;
       if (big) this.chargeUlt(Math.min(this.airTime, 2) * 8);
       this.glided = false;
       if (big) {
@@ -2036,7 +2128,7 @@
       if (this.isPlayer) {
         audio.sfx('land');
         race.shake = Math.max(race.shake, 0.25);
-        if (big && this.airTime > 1.0) bigMsg('AIR BOOST!', true);
+        if (big && this.airTime > 1 + AIR_TIME_EPS) bigMsg('AIR BOOST!', true);
       }
     }
 
@@ -2067,6 +2159,7 @@
       this.heading = this.moveHeading = Math.atan2(s.flat.x, s.flat.z);
       this.speed = 0; this.vy = 0;
       this.air = this.falling = false; this.fallT = 0; this.onRamp = null;
+      this.takeoverJumpY = null;
       // Falling skips landed(), so the next jump must not inherit Wind Glide.
       this.glided = false; this.airTime = 0;
       this.spin = 0; this.respawnT = 1.5; this.lane = 0;
@@ -3130,7 +3223,7 @@
     }
     if (!grid) {
       const others = PB.CHARACTERS.filter((c, i) => i !== state.charIdx).sort(() => Math.random() - 0.5).slice(0, 7);
-      grid = others.map((c, i) => ({ id: 'bot' + i, char: c.id, skin: PB.shop.botSkin(), bot: true }));
+      grid = others.map((c, i) => ({ id: 'bot' + i, char: c.id, skin: PB.shop.botSkin(), outfit: PB.shop.botOutfit(c.id), bot: true }));
       grid.push({ id: 'me', name: myName(), char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, bot: false, local: true });
     }
     const myId = race.online ? PB.net.id : 'me';
@@ -3145,7 +3238,7 @@
       const stats = race.online ? (g.tune || ch.stats) : mine ? tunedStats(ch) : ch.stats;
       // our own mastery comes from our save; other players' level and choice come from the server
       const ml = mine ? PB.pass.mastery(ch.id).level : g.ml || 0, mf = mine ? flameOn(ch.id) : !!g.mf;
-      const def = Object.assign({}, dressAs(ch, g.skin, ml, mf), { stats: Object.assign({}, stats) });
+      const def = Object.assign({}, dressAs(ch, g.skin, ml, mf, mine ? PB.shop.outfit(ch.id) : g.outfit), { stats: Object.assign({}, stats) });
       const r = new Racer(def, mine, track, idx, lat, scene, state.diff,
         { ctrl: mine ? 'local' : g.bot ? 'bot' : 'remote', netId: g.id, look: RULES.masteryLook(ch.id, ml), name: (g.tier ? g.tier + ' ' : '') + (g.name || def.name) });
       r.lap = 0;
@@ -4037,7 +4130,7 @@
     await artPortraits();
     buildCharGrid();
     buildTrackGrid();
-    setMenuModel(PB.shop.dress(PB.CHARACTERS[0], PB.shop.skin));
+    setMenuModel(PB.shop.dress(PB.CHARACTERS[0], PB.shop.skin, PB.shop.outfit(PB.CHARACTERS[0].id)));
     $('loading').classList.add('hidden');
     requestAnimationFrame(loop);
     if (inviteCode) { state.mode = 'online'; goScreen('online'); $('on-code').value = inviteCode; connectAnd({ t: 'join', code: inviteCode }); }

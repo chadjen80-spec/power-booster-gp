@@ -22,8 +22,10 @@ const PRODUCTS = {
   gems_1000: { name: '💎 1,000 Gems — Power Booster GP', amount: 49900, currency: 'thb', gems: 1000 },
   gems_2100: { name: '💎 2,100 Gems — Power Booster GP', amount: 99900, currency: 'thb', gems: 2100 },
 };
-// what gems buy, and the price in gems. The items themselves (board skins) are in js/shop.js (gem: true).
-const GEM_ITEMS = { g_holo: 120, g_jade: 300, g_thunder: 450 };
+// what gems buy, and the price in gems. The items themselves (board skins and racer outfits) are in js/rules.js (gem: true).
+const GEM_ITEMS = { g_holo: 120, g_jade: 300, g_thunder: 450, g_shark: 180, g_betta: 380, g_naga: 450,
+  // racer outfits (R.OUTFITS)
+  o_nova_cyber: 240, o_blaze_racer: 240, o_leaf_moon: 240, o_sky_cloud: 240, o_frost_prince: 360, o_ruby_witch: 360, o_dusk_ronin: 360, o_sunny_pirate: 360 };
 const HISTORY = 30;   // ledger rows shown in the game
 
 function json(res, code, body) {   // also used by ranked.js

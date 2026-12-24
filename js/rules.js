@@ -7,7 +7,8 @@
   R.COUNTDOWN_MS = 3200;   // elapsed time from the starting grid to GO, shared with the server
 
   R.RARITY = { common: 'ธรรมดา', rare: 'หายาก', epic: 'มหากาพย์', legend: 'ตำนาน' };
-  // board / boardAccent / flame override the character's own colors; rainbow cycles the flame color
+  // board / boardAccent / flame override the character's own colors; rainbow cycles the flame color; deck is a picture on
+  // the board and trim something fixed to it (both drawn by js/skins.js)
   R.SKINS = [
     { id: 'default', name: 'สีประจำตัว', rarity: 'common', price: 0 },
     { id: 'neon', name: 'นีออนฟ้า', rarity: 'common', price: 150, board: 0x0a1a2a, boardAccent: 0x22f0ff, flame: 0x22f0ff },
@@ -33,12 +34,44 @@
     // bought with 💎 Gems (real-money top-up); the gem prices are set on the server (GEM_ITEMS in payments.js)
     { id: 'g_holo', name: 'โฮโลแกรม', rarity: 'epic', gem: true, board: 0xd8e8ff, boardAccent: 0x7af0ff, boardAccent2: 0xff8af0, flame: 0xb8f4ff },
     { id: 'g_jade', name: 'มังกรหยก', rarity: 'legend', gem: true, board: 0x0a3a2a, boardAccent: 0xffd23a, boardAccent2: 0x3affa0, flame: 0x3affb0 },
+    // pictures on the deck
+    { id: 'b_khaoma', name: 'ผ้าขาวม้า', rarity: 'rare', price: 500, board: 0xfff4e0, boardAccent: 0xd83a3a, boardAccent2: 0x2a4a9a, flame: 0xff7a5a, deck: 'check' },
+    { id: 'b_tea', name: 'ชาไทยไข่มุก', rarity: 'rare', price: 550, board: 0xf07a1a, boardAccent: 0xfff0d8, flame: 0xffa04a, deck: 'tea' },
+    { id: 'b_durian', name: 'ทุเรียนหมอนทอง', rarity: 'rare', price: 700, board: 0x5a7a1a, boardAccent: 0xa8c83a, boardAccent2: 0xffd84a, flame: 0xffe06a, deck: 'durian', trim: 'spikes' },
+    { id: 'b_tuktuk', name: 'ตุ๊กตุ๊กเทอร์โบ', rarity: 'epic', price: 1000, board: 0x1a5ac8, boardAccent: 0xffd23a, boardAccent2: 0xe83a3a, flame: 0xff9a2a, deck: 'tuktuk', trim: 'lamps' },
+    { id: 'b_longtail', name: 'เรือหางยาว', rarity: 'epic', price: 1200, board: 0x9a5a2a, boardAccent: 0xff4a8a, boardAccent2: 0x3ac06a, flame: 0x7ae0ff, deck: 'wood', trim: 'garland' },
+    { id: 'b_kanok', name: 'กนกทองคำ', rarity: 'legend', price: 2200, board: 0x120c0a, boardAccent: 0xffc83a, boardAccent2: 0xff5a3a, flame: 0xffd86a, deck: 'kanok' },
+    { id: 'g_shark', name: 'ฉลามไซเบอร์', rarity: 'epic', gem: true, board: 0x3a4a5c, boardAccent: 0x101820, boardAccent2: 0x22e6ff, flame: 0x5ae8ff, deck: 'shark', trim: 'sharkfin' },
+    { id: 'g_betta', name: 'ปลากัดราชา', rarity: 'legend', gem: true, board: 0x1a0a4a, boardAccent: 0x2a7aff, boardAccent2: 0xff2a7a, flame: 0xb06aff, deck: 'betta', trim: 'fins' },
+    { id: 'g_naga', name: 'พญานาคมรกต', rarity: 'legend', gem: true, board: 0x04382a, boardAccent: 0xffc83a, boardAccent2: 0x2ad08a, flame: 0x5affb8, deck: 'naga', trim: 'naga' },
     { id: 'g_thunder', name: 'ราชันสายฟ้า', rarity: 'legend', gem: true, board: 0x0a0a2a, boardAccent: 0xffe04a, boardAccent2: 0x4a8aff, flame: 0x9ab8ff },
     // Starter Pack (real money): not sold for coins
     { id: 'starter_ace', name: 'เอซ', rarity: 'legend', pack: true, board: 0x111111, boardAccent: 0xffd23a, flame: 0xff4a2a },
   ];
+  // Racer outfits: each belongs to one character and is worn along with any board skin. shirt / pants / shoes / accent / hair
+  // are colours; cloth is the shirt's pattern in clothColors; acc is something worn on the head (js/skins.js draws both).
+  R.OUTFITS = [
+    { id: 'o_nova_idol', char: 'nova', name: 'ไอดอลพาสเทล', rarity: 'rare', price: 500, shirt: 0xf04aa8, pants: 0x8a5ae0, shoes: 0xffffff, accent: 0xffe07a, hair: 0xff9ad8, cloth: 'star', clothColors: [0xf04aa8, 0xffffff, 0xfff08a], acc: 'bow', accColor: 0xff5ab8, accColor2: 0xffffff },
+    { id: 'o_nova_cyber', char: 'nova', name: 'ไซเบอร์ทมิฬ', rarity: 'epic', gem: true, shirt: 0x12121e, pants: 0x0a0a14, shoes: 0x1c1c2c, accent: 0x00f0ff, hair: 0x5a4ad0, cloth: 'circuit', clothColors: [0x12121e, 0x00f0ff, 0xff2bd6], acc: 'visor', accColor: 0x00f0ff, accColor2: 0xff2bd6 },
+    { id: 'o_blaze_splash', char: 'blaze', name: 'สงกรานต์ซิ่ง', rarity: 'rare', price: 500, shirt: 0x1a9ae0, pants: 0xffd84a, shoes: 0xffffff, accent: 0xff5a8a, cloth: 'floral', clothColors: [0x1a9ae0, 0xffffff, 0xffd84a], acc: 'goggles', accColor: 0x3ae0ff, accColor2: 0xff7a1a },
+    { id: 'o_blaze_racer', char: 'blaze', name: 'นักแข่งเพลิงดำ', rarity: 'epic', gem: true, shirt: 0x1a1214, pants: 0x140c0e, shoes: 0xe02a1a, accent: 0xffb020, hair: 0xe02410, cloth: 'stripe', clothColors: [0x1a1214, 0xe02a1a, 0xffb020], acc: 'shades', accColor: 0xff7a1a, accColor2: 0x1a1214 },
+    { id: 'o_frost_ski', char: 'frost', name: 'หนุ่มสกีหิมะ', rarity: 'rare', price: 500, shirt: 0xffffff, pants: 0x2a4a8a, shoes: 0xe04a4a, accent: 0xe04a4a, cloth: 'stripe', clothColors: [0xffffff, 0x4a9ae8, 0xe04a4a], acc: 'beanie', accColor: 0x4a9ae8, accColor2: 0xffffff },
+    { id: 'o_frost_prince', char: 'frost', name: 'เจ้าชายเหมันต์', rarity: 'legend', gem: true, shirt: 0x1a2a6a, pants: 0xf4f8ff, shoes: 0xd8a83a, accent: 0xffd23a, hair: 0xbfe4ff, cloth: 'star', clothColors: [0x1a2a6a, 0xffd23a, 0x9ad8ff], acc: 'crown', accColor: 0xffd23a, accColor2: 0x3ac8ff },
+    { id: 'o_leaf_orchard', char: 'leaf', name: 'สาวสวนผลไม้', rarity: 'rare', price: 500, shirt: 0xd83a3a, pants: 0x3a5a9a, shoes: 0x6a4a2a, accent: 0xffe08a, cloth: 'check', clothColors: [0xfff4e0, 0xd83a3a, 0x3a5a9a], acc: 'strawhat', accColor: 0xf0cf80, accColor2: 0xd83a3a },
+    { id: 'o_leaf_moon', char: 'leaf', name: 'ภูตจันทรา', rarity: 'epic', gem: true, shirt: 0x3a2a7a, pants: 0x241a52, shoes: 0xc8b8ff, accent: 0xd8c8ff, hair: 0xb49aff, cloth: 'floral', clothColors: [0x3a2a7a, 0xb8a0ff, 0x7af0e0], acc: 'flowers', accColor: 0xe8dcff, accColor2: 0xffe08a },
+    { id: 'o_ruby_tea', char: 'ruby', name: 'ร้านชาไทย', rarity: 'rare', price: 500, shirt: 0xff8a2a, pants: 0x6a3010, shoes: 0xfff0d8, accent: 0xfff0d8, hair: 0xc8641a, cloth: 'stripe', clothColors: [0xff8a2a, 0xfff0d8, 0x8a3a10], acc: 'bow', accColor: 0xfff0d8, accColor2: 0xff7a1a },
+    { id: 'o_ruby_witch', char: 'ruby', name: 'แม่มดรัตติกาล', rarity: 'legend', gem: true, shirt: 0x2a1440, pants: 0x1a0c2a, shoes: 0x120a1a, accent: 0xff9a2a, hair: 0x9a3ae0, cloth: 'star', clothColors: [0x2a1440, 0xff9a2a, 0xc88aff], acc: 'witchhat', accColor: 0x2a1440, accColor2: 0xff9a2a },
+    { id: 'o_dusk_lime', char: 'dusk', name: 'กราฟฟิตี้มะนาว', rarity: 'rare', price: 600, shirt: 0xd8dce4, pants: 0x3a3f4a, shoes: 0x20242c, accent: 0x9aff2a, accent2: 0xffe02a, hair: 0x7ad82a, acc: 'shades', accColor: 0x9aff2a, accColor2: 0x20242c },
+    { id: 'o_dusk_ronin', char: 'dusk', name: 'โรนินนีออน', rarity: 'legend', gem: true, shirt: 0x6a0c18, pants: 0x2a0810, shoes: 0x1a0c10, accent: 0xffb020, accent2: 0xff3a2a, hair: 0xe8e4f0, acc: 'halo', accColor: 0xff4a2a, accColor2: 0xffb020 },
+    { id: 'o_sky_beach', char: 'sky', name: 'ดีเจชายหาด', rarity: 'rare', price: 500, shirt: 0xffd84a, pants: 0x1ab0a8, shoes: 0xff7a5a, accent: 0xffffff, hair: 0xffa07a, cloth: 'floral', clothColors: [0xffd84a, 0xff5a8a, 0xffffff], acc: 'shades', accColor: 0xff5a8a, accColor2: 0xffffff },
+    { id: 'o_sky_cloud', char: 'sky', name: 'เจ้าหญิงเมฆา', rarity: 'epic', gem: true, shirt: 0x6aa8f0, pants: 0x6aa8f0, shoes: 0xffd8f0, accent: 0xffd8f0, hair: 0xb898f0, cloth: 'star', clothColors: [0x6aa8f0, 0xffffff, 0xffc0e8], acc: 'halo', accColor: 0xfff2a8, accColor2: 0xffffff },
+    { id: 'o_sunny_win', char: 'sunny', name: 'พี่วินสายซิ่ง', rarity: 'rare', price: 500, shirt: 0xff7a10, pants: 0x2a3a5a, shoes: 0x1a1a1a, accent: 0xffffff, cloth: 'stripe', clothColors: [0xff7a10, 0xff7a10, 0xe8ff5a], acc: 'cap', accColor: 0xff7a10, accColor2: 0x2a3a5a },
+    { id: 'o_sunny_pirate', char: 'sunny', name: 'โจรสลัดทองคำ', rarity: 'legend', gem: true, shirt: 0x7a1428, pants: 0x1a1a2a, shoes: 0x4a2a14, accent: 0xffd23a, cloth: 'stripe', clothColors: [0xf4ead8, 0x7a1428, 0xffd23a], acc: 'pirate', accColor: 0x1a1a2a, accColor2: 0xffd23a },
+  ];
+  R.outfit = id => R.OUTFITS.find(k => k.id === id) || null;
+  R.cosmetic = id => R.skin(id) || R.outfit(id);   // anything a player can own
   R.skin = id => R.SKINS.find(k => k.id === id) || null;
-  R.coinSkin = id => { const k = R.skin(id); return !!k && k.price > 0 && !k.pass && !k.pack && !k.gem; };
+  R.coinSkin = id => { const k = R.cosmetic(id); return !!k && k.price > 0 && !k.pass && !k.pack && !k.gem; };
   // what each real-money product gives; prices are set on the server (payments.js)
   R.PRODUCT_ITEMS = {
     starter: { coins: 1000, skin: 'starter_ace' },
@@ -152,6 +185,12 @@
     if (m && typeof m === 'object') for (const c in R.MASTERY) { const v = Number(m[c]); if (Number.isFinite(v) && v >= 1) out[c] = Math.min(max, Math.floor(v)); }
     return out;
   };
+  // { char: outfit id }: what each character wears, only real outfits on the character they were made for
+  R.wearClean = w => {
+    const out = {};
+    if (w && typeof w === 'object') for (const c in R.MASTERY) { const o = typeof w[c] === 'string' && R.outfit(w[c]); if (o && o.char === c) out[c] = o.id; }
+    return out;
+  };
   // what a character of this level shows: { title, flame, frame }, each null / false until unlocked
   R.masteryLook = (char, level) => {
     const m = isChar(char) ? R.MASTERY[char] : null, at = R.MASTERY_AT;
@@ -181,8 +220,8 @@
   }
 
   // a player's Season Pass progress: { season, xp, free: [tiers claimed], prem: [...], premium, day, missions, bonus },
-  // plus what outlives the season: mastery ({ char: xp }) and last ({ season, tier, prem }, the season before this one)
-  R.passFresh = (now) => ({ season: R.seasonAt(now).id, xp: 0, free: [], prem: [], premium: false, day: '', missions: [], bonus: false, mastery: {}, last: null });
+  // plus what outlives the season: mastery ({ char: xp }), wear ({ char: outfit id }) and last ({ season, tier, prem }, the season before this one)
+  R.passFresh = (now) => ({ season: R.seasonAt(now).id, xp: 0, free: [], prem: [], premium: false, day: '', missions: [], bonus: false, mastery: {}, wear: {}, last: null });
   // a save moved on to a new season: every reward reached but not claimed is handed over rather than lost.
   // premium: the player had that season's premium Pass. Returns { season, tier, premium, rewards } or null when nothing ended.
   R.passEnded = (p, premium, now) => {
@@ -206,7 +245,7 @@
     if (!p || typeof p !== 'object') return R.passFresh(now);
     if (R.seasonById(p.season) && p.season >= cur) return passRead(p);
     const fresh = R.passFresh(now);
-    fresh.mastery = R.masteryClean(p.mastery);
+    fresh.mastery = R.masteryClean(p.mastery); fresh.wear = R.wearClean(p.wear);
     if (R.seasonById(p.season)) fresh.last = { season: p.season, tier: R.tierOf(passRead(p).xp), prem: !!p.premium };
     return fresh;
   };
@@ -219,7 +258,7 @@
     const l = p.last;
     return { season: p.season, xp, free: tiers(p.free), prem: tiers(p.prem), premium: !!p.premium,
       day: typeof p.day === 'string' ? p.day : '', missions: missions.length === 3 ? missions : [], bonus: !!p.bonus,
-      mastery: R.masteryClean(p.mastery),
+      mastery: R.masteryClean(p.mastery), wear: R.wearClean(p.wear),
       last: l && R.seasonById(l.season) ? { season: l.season, tier: Math.max(0, Math.min(R.TIERS, l.tier | 0)), prem: !!l.prem } : null };
   };
   // new day: new missions. Returns true when the missions changed.

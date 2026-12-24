@@ -18,6 +18,7 @@ const NAMES = [
 ];
 // where bots say they are from, mostly near the game's own players (for when names show a country flag)
 const COUNTRIES = ['TH', 'TH', 'TH', 'TH', 'TH', 'TH', 'VN', 'ID', 'MY', 'PH', 'SG', 'JP', 'KR', 'LA', 'KH', 'MM', 'US'];
+const COIN_OUTFITS = Object.fromEntries(RULES.OUTFITS.filter(k => RULES.coinSkin(k.id)).map(k => [k.char, k.id]));
 const COIN_SKINS = RULES.SKINS.filter(k => RULES.coinSkin(k.id)).map(k => k.id);
 
 // how long until the next bot comes in (ms). 'bots' rooms fill fast so the player can start; 'friends' rooms slowly
@@ -53,13 +54,15 @@ function makeBot(room, charIds, rand = Math.random, extraTaken = []) {
   const used = new Set(room.players.map(p => p.char).concat(room.fakes.map(f => f.char)));
   const free = charIds.filter(c => !used.has(c));
   const pool = free.length ? free : charIds;
-  return {
+  const bot = {
     id: 'bot' + room.botSeq++,
     name: pickName(namesIn(room).concat(extraTaken), rand),
     char: pool[Math.floor(rand() * pool.length)],
     skin: rand() < 0.35 ? COIN_SKINS[Math.floor(rand() * COIN_SKINS.length)] : 'default',
     country: COUNTRIES[Math.floor(rand() * COUNTRIES.length)],
   };
+  bot.outfit = rand() < 0.3 ? COIN_OUTFITS[bot.char] || '' : '';
+  return bot;
 }
 
 // make room for a real player who is joining: the most recent bot leaves. Returns true if one left.
@@ -93,13 +96,13 @@ function afterRace(room, now, rand = Math.random) {
 
 // the bots of a race's starting grid: the room's lobby bots, then more with names until the grid is full
 function grid(room, humans, charIds, rand = Math.random) {
-  const out = (room.fakes || []).map(f => ({ id: f.id, name: f.name, char: f.char, skin: f.skin, bot: true }));
+  const out = (room.fakes || []).map(f => ({ id: f.id, name: f.name, char: f.char, skin: f.skin, outfit: f.outfit || '', bot: true }));
   const taken = out.map(b => b.name);
   while (humans.length + out.length < MAX_PLAYERS) {
     const b = makeBot(Object.assign({}, room, { fakes: room.fakes.concat(out) }), charIds, rand, taken);
     room.botSeq++;   // makeBot counted on the copy
     taken.push(b.name);
-    out.push({ id: b.id, name: b.name, char: b.char, skin: b.skin, bot: true });
+    out.push({ id: b.id, name: b.name, char: b.char, skin: b.skin, outfit: b.outfit || '', bot: true });
   }
   return out;
 }

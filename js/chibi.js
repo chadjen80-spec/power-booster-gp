@@ -658,12 +658,13 @@
     const geo = new THREE.ExtrudeGeometry(s, { depth: 0.14, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 2, curveSegments: 20 });
     const deck = mesh(geo, toon(def.board), 0, 0.07, 0, g);
     deck.rotation.x = Math.PI / 2; // nose -> +Z, top face at y ~ 0.13
+    if (PB.looks) PB.looks.deck(g, def, s, toon);   // a skin's picture on the deck and its trim (js/skins.js)
     // neon stripes
     // (boardAccent2, if set, is a second neon colour for the side stripes, rim and engine rings)
     const accent2 = def.boardAccent2 || def.boardAccent;
     const stripeM = basic(def.boardAccent), stripe2M = basic(accent2);
-    mesh(new THREE.BoxGeometry(0.12, 0.03, 3.4), stripeM, 0, 0.14, 0.1, g, false);
-    for (const x of [-0.45, 0.45]) mesh(new THREE.BoxGeometry(0.06, 0.03, 2.2), stripe2M, x, 0.14, -0.4, g, false);
+    if (!def.deck) mesh(new THREE.BoxGeometry(0.12, 0.03, 3.4), stripeM, 0, 0.14, 0.1, g, false);
+    if (!def.deck) for (const x of [-0.45, 0.45]) mesh(new THREE.BoxGeometry(0.06, 0.03, 2.2), stripe2M, x, 0.14, -0.4, g, false);
     // rim light
     const rim = mesh(new THREE.TorusGeometry(1, 0.03, 4, 40), glow(accent2, 0.8), 0, -0.02, 0.1, g, false);
     rim.rotation.x = Math.PI / 2; rim.scale.set(0.74, 2.15, 1);
@@ -1736,6 +1737,7 @@
       o.userData = {};
       (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(m => { m.userData = {}; });
     });
+    if (PB.looks) PB.looks.clothe(src, def);   // the outfit's colours, cloth and hair (js/skins.js)
     const rider = new THREE.Group(); rider.name = 'Rider';
     // a Mixamo-rigged model is turned to face +Z like every other racer
     const mixamo = findMixamo(src);
@@ -1795,6 +1797,7 @@
       });
     });
     smoothTemplateBody(src);
+    if (PB.looks && def.outfit) PB.looks.wrapCloth(src);
     if (mixamo) splitMixamoHair(src, mixamo);
     const find = name => src.getObjectByName(name) || new THREE.Object3D();   // missing part: animate a dummy
     const upper = find('Upper');
@@ -2032,6 +2035,7 @@
     board.group.position.y = 0.45;
     body.add(board.group);
     const r = def._gltf ? buildGltfRider(def) : buildRider(def);
+    if (PB.looks) PB.looks.accessorize(r.head, def);
     r.rider.position.set(0, 0.62, -0.1);
     r.rider.rotation.y = 0.25;
     body.add(r.rider);
@@ -2053,7 +2057,8 @@
   };
 
   // Face-forward portrait (data URL) for menus
-  PB.renderPortraits = function () {
+  // (or of the given racers, e.g. one character in each of its outfits for the shop: an array in the same order)
+  PB.renderPortraits = function (defs) {
     const size = 160;
     const rend = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     rend.setSize(size, size);
@@ -2062,17 +2067,17 @@
     const dl = new THREE.DirectionalLight(0xffffff, 0.7); dl.position.set(2, 4, 5); scene.add(dl);
     const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
     cam.position.set(0.4, 3.5, 4.6); cam.lookAt(0, 2.74, 0);
-    const out = {};
-    for (const def of PB.CHARACTERS) {
+    const out = defs ? [] : {};
+    for (const def of defs || PB.CHARACTERS) {
       const m = PB.buildRacerModel(def);
       m.root.rotation.y = -0.15; // cancel the surf-stance twist so the face looks at the camera
       scene.add(m.root);
       rend.render(scene, cam);
-      out[def.id] = rend.domElement.toDataURL();
+      if (defs) out.push(rend.domElement.toDataURL()); else out[def.id] = rend.domElement.toDataURL();
       scene.remove(m.root);
       PB.disposeTree(m.root);
     }
-    rend.dispose();
+    rend.dispose(); if (defs) rend.forceContextLoss();   // opened again and again by the shop: give the context back
     return out;
   };
 

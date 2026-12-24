@@ -39,7 +39,7 @@
     let r = await acc.api('/api/save');
     if (!r.save.imported && guestProgress()) {
       const s = PB.shop.guestSave();
-      try { r = await acc.api('/api/save/import', { method: 'POST', body: JSON.stringify({ coins: s.coins, owned: s.owned, pass: PB.pass.guestSave() }) }); }
+      try { r = await acc.api('/api/save/import', { method: 'POST', body: JSON.stringify({ coins: s.coins, owned: s.owned, wear: s.wear, pass: PB.pass.guestSave() }) }); }
       catch (e) { console.warn('[econ] import', e); }
     }
     apply(r.save);

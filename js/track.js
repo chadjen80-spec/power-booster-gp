@@ -257,7 +257,8 @@
     for (const f of def.featureList || FEATURES[def.features || def.theme] || []) {
       const i0 = Math.floor(f.at * N);
       if (f.type === 'jump') {
-        ramps.push({ i0, i1: i0 + RAMP_LEN });
+        const i1 = i0 + RAMP_LEN;
+        ramps.push({ i0, i1, lipY: samples[i1 % N].p.y + RAMP_H });
         if (f.gap > 0) { const g0 = i0 + RAMP_LEN + 2; gaps.push({ i0: g0, i1: g0 + Math.ceil(f.gap / 2.5) }); }
       } else {
         const s = samples[i0];

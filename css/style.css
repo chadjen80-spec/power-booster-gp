@@ -523,7 +523,7 @@ body.touch .hud-tl { left: calc(14px + env(safe-area-inset-left)); }
 .shop-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .shop-head h2 { margin-bottom: 0; }
 .shop-sub { font-size: 13px; opacity: .75; margin-top: -6px; }
-.shop-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.shop-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .shop-card { border-radius: 12px; cursor: pointer; padding: 6px; text-align: center; border: 2px solid rgba(255,255,255,0.1);
   background: linear-gradient(160deg, #2a2160, #120d30); transition: transform .12s; }
 .shop-card:hover { transform: scale(1.05); }
@@ -535,6 +535,15 @@ body.touch .hud-tl { left: calc(14px + env(safe-area-inset-left)); }
 .shop-card.r-epic { border-color: rgba(176, 122, 255, 0.65); }
 .shop-card.r-legend { border-color: rgba(255, 58, 208, 0.75); }
 .shop-card.sel.r-rare, .shop-card.sel.r-epic, .shop-card.sel.r-legend { border-color: var(--gold); }
+.shop-tabs { display: flex; gap: 8px; }
+.shop-chars { display: flex; gap: 6px; }
+.shop-chars button { flex: 1; min-width: 0; padding: 0; border-radius: 10px; cursor: pointer; overflow: hidden; border: 2px solid rgba(255,255,255,0.12); background: #1a1440; }
+.shop-chars button.sel { border-color: var(--gold); box-shadow: 0 0 10px var(--gold); }
+.shop-chars img { display: block; width: 100%; }
+.shop-chars.hidden { display: none; }
+.shop-grid { max-height: 46vh; overflow: hidden auto; padding: 4px; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: #6a5ac0 transparent; }
+.shop-grid.outfits { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+img.sw { display: block; width: 100%; object-fit: cover; background: linear-gradient(180deg, #4a3aa0, #1a1440); }
 .shop-info { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 52px; }
 .shop-name { font-size: 22px; font-weight: 800; color: #fff; }
 .shop-rarity { font-size: 13px; opacity: .9; }
@@ -547,6 +556,10 @@ body.touch .hud-tl { left: calc(14px + env(safe-area-inset-left)); }
   .shop-grid { gap: 5px; }
   .shop-card { padding: 4px; }
   .shop-card .sw { aspect-ratio: 2 / 1; }
+  .shop-chars button { flex: 0 1 38px; }
+  .shop-grid { max-height: 36vh; }
+  .shop-grid.outfits .shop-card { display: grid; grid-template-columns: 44px 1fr; column-gap: 6px; text-align: left; }
+  .shop-grid.outfits .sw { grid-row: span 2; aspect-ratio: 1; margin: 0; }
   .shop-name { font-size: 17px; }
   .shop-info { min-height: 0; }
 }

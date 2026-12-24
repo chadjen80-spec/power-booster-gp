@@ -36,7 +36,7 @@ const simulation = new vm.Script([
   '({ Racer, frame, togglePause, GRID_CD })',
 ].join('\n'));
 
-function makeRace({ online = true, sfx } = {}) {
+function makeRace({ online = true, sfx, bigMsg } = {}) {
   const noop = () => {};
   let now = 1000;
   const race = {
@@ -64,7 +64,7 @@ function makeRace({ online = true, sfx } = {}) {
     createElement: () => ({}), // canvas for the EMP tag, without drawing its pixels
   });
   const { Racer, frame, togglePause, GRID_CD } = simulation.runInNewContext({
-    window, document, net, race, state: { diff: 1 }, rk: {}, THREE, bigMsg: noop, near: () => false,
+    window, document, net, race, state: { diff: 1 }, rk: {}, THREE, bigMsg: bigMsg ?? noop, near: () => false,
     Trail: class { mesh = new THREE.Group(); update() {} },
     camera: { position: new THREE.Vector3(0, 0, 500) },
     makeOrbitRing: () => Object.assign(new THREE.Group(), { userData: { items: [], fade: 0 } }),
@@ -156,6 +156,244 @@ test('a throttle press interrupted by blur cannot trigger a perfect start', () =
   key('KeyW', true);
   step();
   assert.equal(race.stats.perfectstart, 1);
+});
+
+for (const fps of [30, 60, 120]) {
+  test('holding brake through a short jump coasts until landing at ' + fps + ' fps', () => {
+    const { player, key, step } = makeRace();
+    const coast = makeRace();
+    for (const rider of [player, coast.player]) {
+      rider.speed = 16;
+      rider.launch();
+    }
+    key('ArrowDown', true);
+    for (let i = 0; i < fps && player.air; i++) {
+      step(1 / fps);
+      coast.step(1 / fps);
+    }
+    assert.equal(player.air, false);
+    assert.ok(player.speed > 0, 'a slow jump must not turn into reverse in midair');
+    assert.equal(player.turbo, 0);
+    assert.equal(coast.player.turbo, 0);
+    assert.ok(Math.abs(player.speed - coast.player.speed) < 1e-9);
+    assert.ok(Math.abs(player.pos.z - coast.player.pos.z) < 1e-9);
+    assert.equal(step(1 / fps).brake, 1);
+    coast.step(1 / fps);
+    assert.ok(player.speed < coast.player.speed, 'held brake takes effect on the ground');
+  });
+}
+
+test('releasing the touch brake in flight leaves only throttle active on landing', () => {
+  const { player, input, step } = makeRace();
+  player.speed = 16;
+  player.launch();
+  input.setTouchMode(true);
+  input.hold('KeyW', true);
+  input.hold('KeyS', true);
+  for (let i = 0; i < 18; i++) step();
+  assert.ok(player.air && player.speed > 0);
+  input.hold('KeyS', false);
+  for (let i = 0; i < 60 && player.air; i++) step();
+  assert.equal(player.air, false);
+  assert.equal(player.turbo, 0);
+  const landedSpeed = player.speed;
+  assert.deepEqual(step(), { ...neutral, throttle: 1 });
+  assert.ok(player.speed > landedSpeed);
+});
+
+test('airborne turbo keeps pushing through a brake press until touchdown', () => {
+  const { player, input, step } = makeRace();
+  player.speed = 16;
+  player.launch();
+  player.turbo = 1;
+  input.setTouchMode(true);
+  input.hold('KeyS', true);
+  step();
+  assert.ok(player.air && player.speed > 16);
+  for (let i = 0; i < 60 && player.air; i++) step();
+  assert.ok(!player.air && player.turbo > 0);
+  const landedSpeed = player.speed;
+  step();
+  assert.ok(player.speed < landedSpeed, 'ground braking still takes priority over drift turbo');
+});
+
+for (const fps of [30, 60, 120]) {
+  test('a 600 ms jump earns no turbo or bonus charge at ' + fps + ' fps', () => {
+    const { player, race, step } = makeRace({ online: false });
+    const ground = makeRace({ online: false });
+    for (const rider of [player, ground.player]) {
+      rider.def.ult = 'glide'; // Enable the meter without activating Wind Glide.
+      rider.ult = 0;
+      rider.speed = 21;
+    }
+    player.launch();
+    for (let i = 0; i < fps && player.air; i++) {
+      step(1 / fps);
+      ground.step(1 / fps);
+    }
+    assert.ok(!player.air && Math.abs(player.airTime - 0.6) < 1e-9);
+    assert.equal(race.stats.air ?? 0, 0);
+    assert.equal(player.turbo, 0);
+    assert.equal(player.ult, ground.player.ult, 'only passive charge');
+  });
+
+  test('landing turbo announces AIR BOOST only beyond one second at ' + fps + ' fps', () => {
+    for (const speed of [55, 60]) {
+      const messages = [];
+      const { player, race, step } = makeRace({ online: false, bigMsg: text => messages.push(text) });
+      player.speed = speed;
+      player.launch();
+      for (let i = 0; i < 2 * fps && player.air; i++) step(1 / fps);
+      assert.ok(!player.air && player.turbo > 0);
+      assert.equal(race.stats.air, 1);
+      if (speed === 55) assert.ok(Math.abs(player.airTime - 1) < 1e-9);
+      else assert.ok(player.airTime > 1);
+      assert.equal(messages.includes('AIR BOOST!'), speed > 55);
+    }
+  });
+}
+
+for (const fps of [30, 60, 120, 144, 'variable']) {
+  test('jump rewards count only the airborne part of the landing frame at ' + fps + ' fps', () => {
+    const intervals = fps === 'variable' ? [1 / 60, 1 / 95, 1 / 30, 1 / 144] : [1 / fps];
+    for (const speed of [20.99, 21, 22]) {
+      const { player, race, step } = makeRace({ online: false });
+      player.speed = speed;
+      player.launch();
+      const duration = 2 * player.vy / 34; // return to the launch height under constant gravity
+      for (let i = 0; i < 150 && player.air; i++) step(intervals[i % intervals.length]);
+      assert.equal(player.air, false);
+      assert.ok(Math.abs(player.airTime - duration) < 1e-9, 'duration at speed ' + speed);
+      const earns = speed > 21;
+      assert.equal(race.stats.air ?? 0, earns ? 1 : 0);
+      assert.ok(Math.abs(player.turbo - (earns ? 0.5 + duration * 0.5 : 0)) < 1e-9);
+    }
+  });
+}
+
+test('touchdown at the start of a frame cannot extend a jump above 600 ms', () => {
+  const { player, step } = makeRace();
+  Object.assign(player, { air: true, airTime: 0.6, vy: -6 });
+  player.pos.y = 0;
+  step(0.05);
+  assert.ok(!player.air && player.airTime === 0.6);
+  assert.equal(player.turbo, 0);
+});
+
+test('a board already below the road gains no extra flight time', () => {
+  const { player, race, step } = makeRace();
+  Object.assign(player, { air: true, airTime: 0.59, vy: -0.1 });
+  race.track.groundAt = () => ({ y: 0.1 });
+  step(0.02);
+  assert.ok(!player.air && player.airTime === 0.59);
+  assert.equal(player.pos.y, 0.1);
+  assert.equal(player.turbo, 0);
+});
+
+test('a rising road meets the board partway through the landing frame', () => {
+  const { player, race, step } = makeRace();
+  Object.assign(player, { air: true, airTime: 0.59, speed: 10.06, vy: 0 });
+  player.pos.y = 0.05;
+  race.track.groundAt = pos => ({ y: pos.z * 0.5 });
+  step(0.02);
+  assert.ok(!player.air && player.airTime > 0.59 && player.airTime < 0.6);
+  assert.equal(player.turbo, 0);
+});
+
+test('a zero-time frame cannot land a board moving up from the ramp', () => {
+  const { player, step } = makeRace();
+  player.launch();
+  step(0);
+  assert.ok(player.air && player.vy > 0);
+  assert.equal(player.airTime, 0);
+});
+
+test('a long jump awards turbo even with brake held and uses it on release', () => {
+  const { player, race, key, step } = makeRace();
+  player.launch();
+  key('KeyS', true);
+  for (let i = 0; i < 90 && player.air; i++) step();
+  assert.ok(!player.air && player.airTime > 0.6);
+  assert.equal(race.stats.air, 1);
+  assert.ok(player.turbo > 0);
+  const landedSpeed = player.speed;
+  step();
+  assert.ok(player.speed < landedSpeed);
+  const brakingSpeed = player.speed;
+  key('KeyS', false);
+  step();
+  assert.ok(player.turbo > 0 && player.speed > brakingSpeed);
+});
+
+for (const fps of [20, 30, 60, 120]) {
+  test('a boosted ramp exit launches once across a gap at ' + fps + ' fps', () => {
+    let jumps = 0;
+    const { race, player, step } = makeRace({ online: false, sfx: name => {
+      if (name === 'jump') jumps++;
+    } });
+    const ramp = { lipY: 2 };
+    race.track.groundAt = ({ z }) => z <= 0
+      ? { y: 2 + z * 0.2, ramp }
+      : { y: 0, hole: z >= 6.25 && z < 28.75 ? 'gap' : false };
+    player.pos.z = -1.3;
+    player.speed = 140;
+    player.startBoost();
+    player.turbo = 1;
+    step(1 / 120);
+    assert.equal(player.onRamp, ramp);
+    assert.ok(player.pos.y < ramp.lipY);
+    step(1 / fps);
+    assert.equal(player.pos.z >= 6.25, fps === 20, 'only the longest frame reaches the gap directly');
+    assert.ok(player.air && player.vy > 0 && !player.onRamp);
+    assert.equal(player.pos.y, ramp.lipY, 'takeoff starts at the lip even between frames');
+    for (let i = 0; i < 3 * fps && player.air && !player.falling; i++) step(1 / fps);
+    assert.ok(!player.air && !player.falling && player.pos.z > 28.75);
+    step(1 / fps);
+    assert.equal(jumps, 1);
+    assert.equal(race.stats.air, 1);
+  });
+}
+
+test('a grounded pit entry still causes a fall even when leaving a ramp at speed', () => {
+  const { player, race, step } = makeRace();
+  player.onRamp = {};
+  race.track.groundAt = () => ({ y: 0, hole: 'pit' });
+  step();
+  assert.ok(player.falling && !player.air);
+  assert.equal(race.stats.air, undefined);
+  race.track.safeIdx = () => 0;
+  race.track.groundAt = () => ({ y: 0 });
+  for (let i = 0; i < 90 && player.falling; i++) step();
+  player.speed = 30;
+  step();
+  assert.ok(!player.falling && !player.air && !player.onRamp);
+});
+
+test('a slow exit into a gap clears the ramp without launching', () => {
+  const { player, race, step } = makeRace();
+  player.onRamp = { lipY: 2 };
+  player.speed = 12;
+  race.track.groundAt = () => ({ y: 0, hole: 'gap' });
+  step();
+  assert.ok(player.air && player.vy === 0 && !player.onRamp);
+});
+
+test('leaving through the base of a ramp does not launch a wrong-way rider', () => {
+  const { player, step } = makeRace();
+  player.onRamp = { lipY: 2 };
+  player.heading = player.moveHeading = Math.PI;
+  step();
+  assert.ok(player.pos.z < 0 && !player.air && !player.onRamp);
+});
+
+test('rolling off a gap without a ramp gives no launch or landing reward', () => {
+  const { player, race, step } = makeRace();
+  race.track.groundAt = () => ({ y: 0, hole: 'gap' });
+  step();
+  assert.ok(player.air && player.vy === 0);
+  for (let i = 0; i < 30 && !player.falling; i++) step();
+  assert.ok(player.falling);
+  assert.equal(race.stats.air, undefined);
 });
 
 test('a normal jump after a failed glide earns its own landing boost and uses normal steering', () => {
@@ -548,6 +786,76 @@ function countdown(fps) {
   togglePause(false);
   return { race, player, key, input, light, cues, step, receive, net, advanceTo, go: Math.round(3.2 * fps) };
 }
+
+for (const device of ['keyboard', 'touch']) {
+  test(device + ' throttle and brake keep a false start stationary until one is released', () => {
+    for (const release of ['KeyS', 'KeyW']) {
+      const { race, player, input, key, advanceTo, go } = countdown(60);
+      const hold = device === 'keyboard' ? key : input.hold;
+      input.setTouchMode(device === 'touch');
+      hold('KeyW', true);
+      hold('KeyS', true);
+      const start = player.pos.clone();
+      advanceTo(go + 6);
+      assert.equal(race.start.state, 'early');
+      assert.equal(player.speed, 0);
+      assert.ok(player.pos.equals(start));
+      hold(release, false);
+      advanceTo(go + 7);
+      assert.ok(release === 'KeyS' ? player.speed > 0 : player.speed < 0);
+      assert.equal(race.stats.perfectstart, undefined);
+    }
+  });
+}
+
+test('braking with throttle held stops in either direction without crossing zero', () => {
+  for (const fps of [30, 60, 120]) {
+    for (const speed of [4, -4]) {
+      const { player, key, step } = makeRace();
+      player.speed = speed;
+      key('ArrowUp', true);
+      key('ArrowDown', true);
+      step(1 / fps);
+      assert.ok(Math.abs(player.speed) < 4 && player.speed * speed > 0);
+      for (let i = 1; i < fps / 10; i++) {
+        step(1 / fps);
+        assert.ok(player.speed * speed >= 0);
+      }
+      assert.equal(player.speed, 0);
+    }
+  }
+});
+
+test('touch drift with brake stops even during a drift turbo, then brake alone reverses', () => {
+  for (const turbo of [0, 0.5]) {
+    const { player, input, step } = makeRace();
+    player.speed = 2;
+    player.turbo = turbo;
+    input.setTouchMode(true);
+    input.hold('Space', true);
+    input.hold('KeyS', true);
+    step();
+    assert.ok(player.speed > 0 && player.speed < 2);
+    step();
+    assert.equal(player.speed, 0);
+    input.hold('Space', false);
+    step();
+    assert.ok(player.speed < 0);
+  }
+});
+
+test('perfect start still pushes forward with the touch brake held', () => {
+  const { race, player, input, advanceTo, go } = countdown(120);
+  input.setTouchMode(true);
+  input.hold('KeyS', true);
+  advanceTo(go - 1);
+  assert.equal(player.speed, 0);
+  input.hold('Space', true);
+  advanceTo(go + 1);
+  assert.equal(race.stats.perfectstart, 1);
+  assert.equal(player.stage, 3);
+  assert.ok(player.speed > 0);
+});
 
 test('a frame spanning GO only spends the post-start time on acceleration and boost', () => {
   const { race, player, key, step, advanceTo, go } = countdown(60);
@@ -1895,7 +2203,9 @@ test('a delayed handoff does not count network waiting time toward a short jump'
   net.handlers.left({ id: remote.netId });
   step(0.01);
   assert.equal(remote.air, false);
-  assert.equal(remote.airTime, 0.53);
+  // From 0.01 above the road at -5, the board lands about 2 ms into the 10 ms frame.
+  const contact = (Math.sqrt(5 * 5 + 2 * 34 * 0.01) - 5) / 34;
+  assert.ok(Math.abs(remote.airTime - (0.52 + contact)) < 1e-9);
   assert.equal(remote.turbo, 0);
 });
 
@@ -1921,16 +2231,19 @@ test('a host change just before landing preserves the jump threshold and spin ex
     const { race, player, remote, net, step, receive } = onlineGrid('bot');
     race.track.holes = [];
     step(0.05);
-    Object.assign(player, { air: true, airTime: elapsed, vy: -5, spin });
-    player.pos.y = 0.01;
+    // This descent takes exactly 10 ms, halfway through the frame.
+    Object.assign(player, { air: true, airTime: elapsed, vy: -4.83, spin });
+    player.pos.y = 0.05;
     const packet = JSON.parse(JSON.stringify(player.serialize()));
     receive({ ...packet, id: remote.netId, i: remote.idx, z: remote.pos.z });
-    step(0.01);
+    step(0.02);
+    assert.ok(Math.abs(player.airTime - (elapsed + 0.01)) < 1e-9);
     assert.equal(player.turbo > 0, earns);
     net.isHost = () => true;
     net.handlers.left({ id: 'previous-host' });
-    step(0.01);
+    step(0.02);
     assert.ok(!remote.air && remote.auth);
+    assert.equal(remote.airTime, player.airTime);
     assert.equal(remote.turbo > 0, earns, 'air time before transfer: ' + elapsed);
   }
 });

@@ -151,7 +151,9 @@
       <h2>ร้านค้า</h2>
       <div class="badges"><div class="coin-badge"><span class="coin-ico">🪙</span><b data-coins>0</b></div><button class="gem-badge hidden" data-gem-btn title="เติม Gems"><span>💎</span><b data-gems>0</b><i>+</i></button></div>
     </div>
-    <div class="shop-sub">สกินบอร์ด + ไฟ Booster • เปลี่ยนแค่สี ไม่เพิ่มความเร็ว • ใช้ได้กับทุกตัวละคร</div>
+    <div id="shop-tabs" class="shop-tabs"><button class="chip sel" data-tab="board">🏄 บอร์ด Jet Surf</button><button class="chip" data-tab="outfit">👕 ชุดตัวละคร</button></div>
+    <div id="shop-sub" class="shop-sub"></div>
+    <div id="shop-chars" class="shop-chars hidden"></div>
     <div id="shop-grid" class="shop-grid"></div>
     <div class="shop-info">
       <div><div id="shop-name" class="shop-name"></div><div id="shop-rarity" class="shop-rarity"></div></div>
@@ -545,6 +547,7 @@
 <script src="js/audio.js"></script>
 <script src="js/net.js"></script>
 <script src="js/rules.js"></script>
+<script src="js/skins.js"></script>
 <script src="js/chibi.js"></script>
 <script src="js/boss.js"></script>
 <script src="js/shop.js"></script>

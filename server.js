@@ -84,8 +84,8 @@ const LAN = Object.values(os.networkInterfaces()).flat().filter(a => a && a.fami
 function roomInfo(room) {
   return { t: 'room', code: room.code, host: room.host, racing: room.racing, track: room.track, diff: room.diff, items: room.items !== false, lan: LAN,
     mode: room.mode || null,
-    players: room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, ml: p.ml || 0, tune: room.ranked ? null : p.tune || null }))
-      .concat((room.fakes || []).map(f => ({ id: f.id, name: f.name, char: f.char, skin: f.skin, tune: null }))) };
+    players: room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, outfit: p.outfit || '', ml: p.ml || 0, tune: room.ranked ? null : p.tune || null }))
+      .concat((room.fakes || []).map(f => ({ id: f.id, name: f.name, char: f.char, skin: f.skin, outfit: f.outfit || '', tune: null }))) };
 }
 // the rooms anyone may join from the room list: waiting for friends, not private, not Ranked
 function roomList() {
@@ -123,15 +123,22 @@ function cleanTune(char, t) {
 }
 // the skin others see: a signed-in player only shows skins their account owns (server save, economy.js).
 // Guests keep their coins in the browser, so they may show coin-shop skins but not Pass, Pack or 💎 skins.
-async function cleanSkin(ws, s) {
-  const k = RULES.skin(s);
-  if (!k || k.id === 'default') return 'default';
-  if (!ws.user) return RULES.coinSkin(k.id) ? k.id : 'default';
+async function mayWear(ws, k) {
+  if (!ws.user) return RULES.coinSkin(k.id);
   if (!ws.owned || !ws.owned.has(k.id)) {   // bought since we last looked?
     try { ws.owned = await economy.ownedSkins(ws.user.id); } catch (e) { console.warn('[skin]', e.message); }
   }
-  if (!ws.owned) return RULES.coinSkin(k.id) ? k.id : 'default';   // account saves unreachable: as for a guest
-  return ws.owned.has(k.id) ? k.id : 'default';
+  if (!ws.owned) return RULES.coinSkin(k.id);   // account saves unreachable: as for a guest
+  return ws.owned.has(k.id);
+}
+async function cleanSkin(ws, s) {
+  const k = RULES.skin(s);
+  return k && k.id !== 'default' && await mayWear(ws, k) ? k.id : 'default';
+}
+// the outfit of a player's character, by the same rules; '' = the character's own clothes
+async function cleanOutfit(ws, char, id) {
+  const o = RULES.outfit(id);
+  return o && o.char === char && await mayWear(ws, o) ? o.id : '';
 }
 
 // the mastery level others see with a player's character: from their account, so guests (saved in the browser) show none
@@ -144,7 +151,7 @@ async function masteryOf(ws, char) {
 async function newPlayer(ws, m) {
   const char = cleanChar(m.char), tune = cleanTune(char, m.tune);
   if (m.tune && !tune) send(ws, { t: 'tuneRefused' });
-  return { id: ws.id, ws, name: cleanName(m.name), char, skin: await cleanSkin(ws, m.skin), tune, ml: await masteryOf(ws, char), mf: m.mf === true };
+  return { id: ws.id, ws, name: cleanName(m.name), char, skin: await cleanSkin(ws, m.skin), outfit: await cleanOutfit(ws, char, m.outfit), tune, ml: await masteryOf(ws, char), mf: m.mf === true };
 }
 
 function leave(ws) {
@@ -167,7 +174,7 @@ function leave(ws) {
 function startRace(room) {
   room.racing = true;
   // Ranked races use every racer's own stats; other rooms race with the tuning each player sent (already checked)
-  const grid = room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, ml: p.ml || 0, mf: !!p.mf, tier: p.tier, bot: false, tune: room.ranked ? null : p.tune || null }));
+  const grid = room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, outfit: p.outfit || '', ml: p.ml || 0, mf: !!p.mf, tier: p.tier, bot: false, tune: room.ranked ? null : p.tune || null }));
   // a room's lobby bots race under their own names, and more like them fill the grid (lobbybots.js); Ranked bots stay plain
   if (room.fakes) grid.push(...lobbyBots.grid(room, room.players, CHAR_IDS));
   const free = CHAR_IDS.filter(c => !grid.some(g => g.char === c));
@@ -246,7 +253,7 @@ function startRanked(entries) {
     track: Math.floor(Math.random() * (MAX_TRACK + 1)), ranked: null };
   rooms.set(room.code, room);
   for (const q of entries) {
-    room.players.push({ id: q.ws.id, ws: q.ws, name: q.name, char: q.char, skin: q.skin, ml: q.ml, mf: q.mf, tier: q.icon });
+    room.players.push({ id: q.ws.id, ws: q.ws, name: q.name, char: q.char, skin: q.skin, outfit: q.outfit, ml: q.ml, mf: q.mf, tier: q.icon });
     q.ws.room = room;
     send(q.ws, { t: 'welcome', you: q.ws.id });
   }
@@ -376,11 +383,11 @@ async function onMessage(ws, m) {
     case 'setChar': {
       if (!room || room.ranked) return;
       const char = cleanChar(m.char);
-      const [skin, ml] = await Promise.all([cleanSkin(ws, m.skin), masteryOf(ws, char)]);
+      const [skin, ml, outfit] = await Promise.all([cleanSkin(ws, m.skin), masteryOf(ws, char), cleanOutfit(ws, char, m.outfit)]);
       const p = room.players.find(q => q.ws === ws);
       if (!p || ws.room !== room) return;
       p.char = char; p.ml = ml; p.mf = m.mf === true;
-      p.skin = skin;
+      p.skin = skin; p.outfit = outfit;
       p.tune = cleanTune(p.char, m.tune);
       if (m.tune && !p.tune) send(ws, { t: 'tuneRefused' });
       broadcast(room, roomInfo(room));
@@ -458,14 +465,14 @@ async function onMessage(ws, m) {
         ws.user = user;
         // the leaderboard name is the player's profile name when they have one (profile.js)
         const char = cleanChar(m.char);
-        const [icon, skin, prof, ml] = await Promise.all([ranked.iconOf(user.id), cleanSkin(ws, m.skin), profile.nameOf(user.id), masteryOf(ws, char)]);
+        const [icon, skin, prof, ml, outfit] = await Promise.all([ranked.iconOf(user.id), cleanSkin(ws, m.skin), profile.nameOf(user.id), masteryOf(ws, char), cleanOutfit(ws, char, m.outfit)]);
         if (req !== ws.queueReq || ws.readyState !== 1) return;
         leave(ws);
         // one queue spot per account: a second tab takes over from the first
         for (const q of queue.filter(q => q.user.id === user.id && q.ws !== ws)) { unqueue(q.ws); send(q.ws, { t: 'queue', n: 0, replaced: true }); }
         unqueue(ws);
         // share: the player ticked "show my name in the game's posts" (off unless they said yes)
-        queue.push({ ws, user, icon, name: cleanName(prof ? prof.name : m.name), share: m.share === true, char, ml, mf: m.mf === true, skin, since: Date.now() });
+        queue.push({ ws, user, icon, name: cleanName(prof ? prof.name : m.name), share: m.share === true, char, ml, mf: m.mf === true, skin, outfit, since: Date.now() });
         sendQueue();
       }).catch(e => { console.error('[ranked] queue', e); send(ws, { t: 'error', msg: 'เข้าคิวไม่สำเร็จ ลองใหม่อีกครั้ง' }); });
       break;

@@ -45,7 +45,7 @@ function stateOf(row, extras) {
   const pass = R.passClean(old);
   if (ended) pass.last.prem = ended.premium;
   pass.premium = has(pass.season);
-  const s = { coins: Math.max(0, row.coins | 0), owned: (row.owned || []).filter(id => R.skin(id)), skin: row.skin || 'default',
+  const s = { coins: Math.max(0, row.coins | 0), owned: (row.owned || []).filter(id => R.cosmetic(id)), skin: row.skin || 'default',
     pass, granted: (row.granted || []).map(Number), daily: row.daily && row.daily.day === today() ? row.daily : { day: today() },
     imported: !!row.imported, gemOwned: extras.gemOwned, newly: [], ended };
   if (ended) for (const rw of ended.rewards) grantTier(s, rw);   // rewards reached but not claimed aren't lost
@@ -66,7 +66,7 @@ const owns = (s, id) => id === 'default' || s.owned.includes(id) || s.gemOwned.i
 // what the browser gets back
 function snapshot(s) {
   return { coins: s.coins, owned: [...new Set(s.owned.concat(s.gemOwned))], skin: owns(s, s.skin) ? s.skin : 'default',
-    pass: s.pass, imported: s.imported, granted: s.newly,
+    pass: Object.assign({}, s.pass, { wear: Object.fromEntries(Object.entries(s.pass.wear).filter(e => owns(s, e[1]))) }), imported: s.imported, granted: s.newly,
     ended: s.ended ? { season: s.ended.season, tier: s.ended.tier, coins: s.ended.rewards.reduce((n, r) => n + (r.coins || 0), 0),
       skins: s.ended.rewards.filter(r => r.skin).map(r => r.skin) } : null };
 }
@@ -188,6 +188,8 @@ async function route(req, res, url) {
         // tiers already claimed in the browser stay claimed, so their rewards aren't paid twice
         for (const t of p.free) if (t <= tier && !s.pass.free.includes(t)) s.pass.free.push(t);
       }
+      const w = R.wearClean(b.wear);
+      for (const c in w) if (!s.pass.wear[c] && owns(s, w[c])) s.pass.wear[c] = w[c];
       const m = R.masteryClean(b.pass && b.pass.mastery, IMPORT_MAX_MASTERY);
       for (const c in m) s.pass.mastery[c] = Math.max(s.pass.mastery[c] || 0, m[c]);
       return { imported: true };
@@ -196,17 +198,20 @@ async function route(req, res, url) {
 
   if (url === '/api/shop/buy') {
     return reply(await update(id, s => {
-      const k = R.skin(b.id);
+      const k = R.cosmetic(b.id);
       if (!k || !R.coinSkin(k.id)) throw new ApiError(400, 'not for sale');
       if (owns(s, k.id)) throw new ApiError(409, 'already owned');
       if (s.coins < k.price) throw new ApiError(402, 'not enough coins');
-      s.coins -= k.price; s.owned.push(k.id); s.skin = k.id;
+      s.coins -= k.price; s.owned.push(k.id);
+      if (k.char) s.pass.wear[k.char] = k.id; else s.skin = k.id;   // an outfit is worn by its own character
     }, 'buy:' + b.id));
   }
   if (url === '/api/shop/equip') {
     return reply(await update(id, s => {
+      if (b.id === undefined && typeof b.char === 'string') { if (Object.prototype.hasOwnProperty.call(s.pass.wear, b.char)) delete s.pass.wear[b.char]; return; }   // back to its own clothes
       if (typeof b.id !== 'string' || !owns(s, b.id)) throw new ApiError(403, 'not owned');
-      s.skin = b.id;
+      const o = R.outfit(b.id);
+      if (o) s.pass.wear[o.char] = o.id; else s.skin = b.id;
     }));
   }
 
