@@ -39,7 +39,7 @@ async function load(fromIso) {
   let rows = [];
   if (supabase.enabled && !dbBroken) {
     for (let off = 0; ; off += 1000) {
-      const page = await supabase.rows(`events?select=ts,device,type,data,src&ts=gte.${encodeURIComponent(fromIso)}&order=ts.asc`,
+      const page = await supabase.rows(`events?select=ts,device,type,data,src&ts=gte.${encodeURIComponent(fromIso)}&src=neq.server&order=ts.asc`,   // 'server': the AI spending (aibudget.js)
         { headers: { Range: `${off}-${off + 999}`, 'Range-Unit': 'items' } });
       rows.push(...page);
       if (page.length < 1000 || off > 400000) break;

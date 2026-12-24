@@ -24,6 +24,9 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
+      # AI Track Designer (docs/AI.md): the most it may cost per day for all players together, in baht
+      - key: AI_DAILY_BAHT
+        value: "100"
       # MCR AI Workforce (docs/WORKFORCE.md): optional, needs a Workforce address reachable from Render
       - key: WORKFORCE_URL
         sync: false

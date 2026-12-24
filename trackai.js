@@ -5,6 +5,7 @@
 // Off until ANTHROPIC_API_KEY is set (see docs/AI.md).
 const THREE = require('three');
 const { json, readBody } = require('./payments');
+const budget = require('./aibudget');
 const { SKIES, WEATHERS, KINDS, STEP } = require('./js/hazards');
 
 const env = process.env;
@@ -22,6 +23,7 @@ const SPACING = 2.5;                   // road sample spacing (js/track.js)
 // 2.2-4.25 km of road (built-in tracks: 2.8-5.6 km): longer AI tracks made 3-lap races of 3.5 minutes, too long to enjoy
 const MIN_SAMPLES = 900, MAX_SAMPLES = 1700;
 const AVOID = [0.1, 0.27, 0.35, 0.52, 0.6, 0.76, 0.85];   // item boxes and boost pads sit here (lap fraction)
+const MAX_OUTPUT = 16000;              // tokens in one reply
 const ATTEMPTS = 2;                    // a broken design is sent back to Claude once with what to fix
 
 const SYSTEM = `You design race tracks for Power Booster GP, a kart-style racer on jet surfboards (3 laps, 8 racers, drifting, boost pads, item boxes, ramps you jump from).
@@ -199,17 +201,28 @@ function check(d) {
   } };
 }
 
+const callClaude = messages => anthropic().beta.messages.create({
+  model: MODEL,
+  max_tokens: MAX_OUTPUT,
+  betas: ['server-side-fallback-2026-07-01'],
+  fallbacks: 'default',   // if this model declines, the API retries on a fallback model in the same call
+  system: SYSTEM,
+  messages,
+  output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+});
+
 // one design from Claude (structured output, so the reply is always this JSON shape)
 async function ask(messages) {
-  const res = await anthropic().beta.messages.create({
-    model: MODEL,
-    max_tokens: 16000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',   // if this model declines, the API retries on a fallback model in the same call
-    system: SYSTEM,
-    messages,
-    output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
-  });
+  const worst = budget.worstOf(JSON.stringify([SYSTEM, SCHEMA, messages]).length, MAX_OUTPUT);
+  const settle = await budget.reserve(worst);   // throws when the day's budget for all players is used up
+  let res, cost = worst;
+  try {
+    res = await callClaude(messages);
+    cost = budget.costOf(res.model, res.usage);
+  } catch (e) {
+    if (e.status) cost = 0;   // the API answered with an error: not billed. No answer at all: assume the worst.
+    throw e;
+  } finally { await settle(cost); }
   if (res.stop_reason === 'refusal') throw Object.assign(new Error('refused'), { status: 422 });
   if (res.stop_reason === 'schema_enforcement_failed') throw new Error('design did not match the schema');
   if (res.stop_reason === 'max_tokens') throw new Error('design cut off');
@@ -257,14 +270,15 @@ async function route(req, res, url) {
   u.busy = true; u.at = Date.now(); u.n++;
   try {
     const t0 = Date.now(), track = await design(prompt);
-    console.log(`[trackai] "${prompt.slice(0, 60)}" -> ${track.name} (${track.theme}, ${track.samples} samples, ${track.sky}/${track.weather}, ${track.featureList.length} jumps and pits, hazards: ${track.hazards.map(h => h.type).join(' ') || 'none'}, ${track.attempts} tries, ${Date.now() - t0} ms)`);
+    console.log(`[trackai] "${prompt.slice(0, 60)}" -> ${track.name} (${track.theme}, ${track.samples} samples, ${track.sky}/${track.weather}, ${track.featureList.length} jumps and pits, hazards: ${track.hazards.map(h => h.type).join(' ') || 'none'}, ${track.attempts} tries, ${Date.now() - t0} ms; AI cost ${budget.status()})`);
     return json(res, 200, { track });
   } finally { u.busy = false; }
 }
 
 exports.handle = (req, res, url) => {
   route(req, res, url).catch(e => {
-    console.error('[trackai]', e.message);
+    console.error('[trackai]', e.message, `(AI cost ${budget.status()})`);
+    if (e.say && !res.headersSent) return json(res, 429, { error: e.say });   // the budget for all players (aibudget.js)
     if (!res.headersSent) json(res, e.status === 422 ? 422 : 502, { error: e.status === 422 ? 'AI ออกแบบด่านตามคำขอนี้ไม่สำเร็จ ลองอธิบายใหม่' : 'เชื่อมต่อ AI ไม่สำเร็จ ลองใหม่อีกครั้ง' });
   });
 };
