@@ -417,7 +417,7 @@
     let base;
     if (PB.isApp || !location.protocol.startsWith('http')) base = 'https://' + $('on-server').value.trim().replace(/^\w+:\/\//, '').replace(/\/+$/, '');
     else base = /^(localhost|127\.)/.test(location.host) && room && room.lan && room.lan.length ? `http://${room.lan[0]}` : location.origin;
-    return `${base}/?room=${code}`;
+    return `${base}/?room=${code}${PB.fpsOn ? '&fps' : ''}`;
   }
   $('lb-share').addEventListener('click', async () => {
     const code = PB.net.room.code, url = inviteUrl(code), text = `มาแข่งเจ็ทเซิร์ฟกันใน Power Booster GP! ห้อง ${code}`;
