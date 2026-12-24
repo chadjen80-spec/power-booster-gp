@@ -30,7 +30,8 @@ function connect(envFile = path.join(ROOT, '.env')) {
       if (m) env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
     }
   } catch (e) { throw new Error('cannot read ' + envFile); }
-  const url = (env.SUPABASE_URL || '').replace(/\/+$/, ''), key = env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = env.SUPABASE_URL ? new URL(env.SUPABASE_URL).origin : '',   // the dashboard also shows it with /rest/v1/ on the end
+    key = env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error(`SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are needed in ${envFile}`);
   const call = async (p, opts = {}) => {
     const r = await fetch(url + p, Object.assign({}, opts, { headers: Object.assign({ apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, opts.headers) }));

@@ -164,3 +164,12 @@ drop policy if exists "read own profile" on public.profiles;
 create policy "read own profile" on public.profiles for select using (auth.uid() = user_id);
 -- the male/female step was removed: new profiles have no gender (the column is kept, unused)
 alter table public.profiles alter column gender drop not null;
+
+-- ---------- the game server's access ----------
+-- Newer Supabase projects give no role access to new tables by themselves, so the server (service role) is let in here.
+-- Players get none: the game reads everything through the server. Harmless where the access is already there.
+-- A new table must be added to this list too.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.purchases, public.ranked, public.ranked_results, public.gem_ledger,
+  public.player_saves, public.econ_log, public.race_flags, public.events, public.profiles to service_role;
+grant execute on function public.spend_gems(uuid, integer, text) to service_role;

@@ -77,6 +77,8 @@ test('a lost project: everything comes back in an empty one, and paid items are 
     const sizes = Object.values(b.t).map(x => x.length);
     await run('restore.js', [file, '--missing', '--yes', '--env', b.env, '--dir', dir]);
     assert.deepEqual(Object.values(b.t).map(x => x.length), sizes, 'a second run adds nothing');
+    r = await run('restore.js', [file, '--env', b.env]);
+    assert.match(r.out, /player_saves: 0 missing, 0 different/, 'new purchase numbers are not a difference');
   } finally { a.stop(); b.stop(); }
 });
 
@@ -118,4 +120,15 @@ test('rollback puts the old files on main as a new commit, and refuses versions 
   git('fetch', '-q');
   assert.equal(git('rev-parse', 'origin/main^{tree}'), git('rev-parse', v[1] + '^{tree}')); assert.equal(git('rev-parse', 'origin/main^'), v[2]);
   assert.equal(fs.readFileSync(path.join(work, 'f.txt'), 'utf8'), 'unfinished work'); assert.equal(git('rev-parse', 'HEAD'), v[2]);
+});
+
+test('a new Supabase project: schema.sql lets the server into every table, and /rest/v1/ on the project URL is fine', () => {
+  const sql = fs.readFileSync(path.join(ROOT, 'supabase/schema.sql'), 'utf8');
+  const made = [...sql.matchAll(/create table if not exists (public\.\w+)/g)].map(m => m[1]);
+  const granted = /grant select, insert, update, delete on ([^;]+) to service_role;/.exec(sql)[1].split(/,\s*/);
+  assert.deepEqual(granted.sort(), made.sort());
+  for (const t of B.TABLES) assert.ok(made.includes('public.' + t.name));
+  const env = path.join(tmp(), 'env');
+  fs.writeFileSync(env, 'SUPABASE_URL=https://abc.supabase.co/rest/v1/\nSUPABASE_SERVICE_ROLE_KEY=k\n');
+  assert.equal(B.connect(env).host, 'abc.supabase.co');
 });

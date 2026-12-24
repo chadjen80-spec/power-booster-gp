@@ -24,11 +24,14 @@ function plan(old, now, mode, who) {
   const have = new Set(now.users.map(u => u.id));
   const p = { users: old.users.filter(u => !have.has(u.id) && (!only || only.includes(u.id))), add: {}, change: {}, only };
   const known = new Set([...have, ...old.users.map(u => u.id)]);
+  // purchases may have other row numbers in this database (a new project): compare what was paid out, not the numbers
+  const paid = data => { const m = new Map((data.tables.purchases || []).map(r => [Number(r.id), r.stripe_session])); return r => (r.granted ? Object.assign({}, r, { granted: r.granted.map(id => m.get(Number(id)) || id).sort() }) : r); };
+  const oldPaid = paid(old), nowPaid = paid(now);
   for (const name of [...FACTS, ...OWN]) {
     const cur = new Map((now.tables[name] || []).map(r => [keyOf(T[name], r), r]));
     const rows = (old.tables[name] || []).filter(r => mine(r) && known.has(r.user_id));
     p.add[name] = rows.filter(r => !cur.has(keyOf(T[name], r)));
-    p.change[name] = OWN.includes(name) ? rows.filter(r => cur.has(keyOf(T[name], r)) && !same(r, cur.get(keyOf(T[name], r)))) : [];
+    p.change[name] = OWN.includes(name) ? rows.filter(r => cur.has(keyOf(T[name], r)) && !same(oldPaid(r), nowPaid(cur.get(keyOf(T[name], r))))) : [];
   }
   for (const name of LOGS) p.add[name] = !only && now.tables[name] && !now.tables[name].length ? old.tables[name] || [] : [];
   for (const name of Object.keys(p.add)) if (p.add[name].length && !now.tables[name]) throw new Error(`the database has no table ${name}: run supabase/schema.sql first`);
