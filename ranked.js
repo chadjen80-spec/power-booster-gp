@@ -3,12 +3,11 @@
 const sb = require('./supabase');
 const { json, userFrom } = require('./payments');
 const profile = require('./profile');
+const R = require('./js/rules');
 
-const SEASON = 1;
-// the season ends with Season Pass season 1 (R.SEASON.end in js/rules.js): 31 Dec 2026, 23:59:59 Thailand time.
-// After that the queue is closed until SEASON and SEASON_END are moved on; races already started still count.
-const SEASON_END = Date.UTC(2026, 11, 31, 16, 59, 59);
-const seasonOver = (now = Date.now()) => now > SEASON_END;
+// Ranked seasons are the Season Pass seasons (R.SEASONS in js/rules.js): the next one opens by itself with everyone at 0 RP.
+// After the last season in that list the queue is closed until another is added; races already started still count.
+const seasonOver = (now = Date.now()) => now > R.seasonAt(now).end;
 const TIERS = [
   { id: 'bronze', name: 'บรอนซ์', icon: '🥉', min: 0 },
   { id: 'silver', name: 'ซิลเวอร์', icon: '🥈', min: 300 },
@@ -46,27 +45,28 @@ async function select(query) {
   }
   return sb.rows(query);
 }
-async function rowOf(userId) {
-  return (await select(`ranked?user_id=eq.${encodeURIComponent(userId)}&season=eq.${SEASON}&select=${COLS}`))[0] || null;
+async function rowOf(userId, season = R.SEASON.id) {
+  return (await select(`ranked?user_id=eq.${encodeURIComponent(userId)}&season=eq.${season}&select=${COLS}`))[0] || null;
 }
 // prof: the player's profile ({ name, country }, profile.js); its name wins over the one saved with the last race
 const publicRow = (r, prof) => ({ name: (prof && prof.name) || r.name, country: (prof && prof.country) || null,
   rp: r.rp, wins: r.wins, races: r.races, tier: tierOf(r.rp).id, share: r.share_post === true });
 
 // results: [{ userId, name, share, place, humans, reason }] for one race; returns { [userId]: { delta, rp, tier } }
-async function saveRace(results) {
+// season: the one the race started in, which may have ended meanwhile
+async function saveRace(results, season = R.SEASON.id) {
   const out = {};
   for (const x of results) {
-    const row = (await rowOf(x.userId)) || { rp: 0, wins: 0, races: 0 };
+    const row = (await rowOf(x.userId, season)) || { rp: 0, wins: 0, races: 0 };
     const delta = rpDelta(x.place, x.humans, row.rp);
     const rp = Math.max(0, row.rp + delta);
-    const body = { user_id: x.userId, season: SEASON, name: x.name, rp, wins: row.wins + (x.place === 1 ? 1 : 0),
+    const body = { user_id: x.userId, season, name: x.name, rp, wins: row.wins + (x.place === 1 ? 1 : 0),
       races: row.races + 1, updated_at: new Date().toISOString() };
     if (shareCol) body.share_post = x.share === true;
     await sb.rows('ranked?on_conflict=user_id,season', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' },
       body: JSON.stringify(body) });
     await sb.rows('ranked_results', { method: 'POST',
-      body: JSON.stringify({ user_id: x.userId, season: SEASON, place: x.place, humans: x.humans, rp_delta: delta, reason: x.reason || null }) });
+      body: JSON.stringify({ user_id: x.userId, season, place: x.place, humans: x.humans, rp_delta: delta, reason: x.reason || null }) });
     out[x.userId] = { delta, rp, tier: tierOf(rp).id };
   }
   return out;
@@ -81,16 +81,19 @@ async function iconOf(userId) {
 async function route(req, res, url) {
   if (!sb.enabled) return json(res, 503, { error: 'accounts are not set up on this server' });
   if (url === '/api/ranked/leaderboard' && req.method === 'GET') {
-    const top = await select(`ranked?season=eq.${SEASON}&races=gt.0&select=${COLS},user_id&order=rp.desc,wins.desc&limit=50`);
+    // ?season=1: a season that has ended (scripts/workforce-event.js ranked-season-end)
+    const asked = R.seasonById(Number(new URL(req.url, 'http://x').searchParams.get('season')));
+    const season = asked && asked.id <= R.SEASON.id ? asked : R.SEASON;
+    const top = await select(`ranked?season=eq.${season.id}&races=gt.0&select=${COLS},user_id&order=rp.desc,wins.desc&limit=50`);
     const profs = await profile.lookup(top.map(r => r.user_id));   // user ids stay on the server
-    return json(res, 200, { season: SEASON, seasonEnd: SEASON_END, tiers: TIERS, rpTable: RP_TABLE, top: top.map(r => publicRow(r, profs[r.user_id])) });
+    return json(res, 200, { season: season.id, seasonName: season.name, seasonEnd: season.end, tiers: TIERS, rpTable: RP_TABLE, top: top.map(r => publicRow(r, profs[r.user_id])) });
   }
   if (url === '/api/ranked/me' && req.method === 'GET') {
     const user = await userFrom(req);
     if (!user) return json(res, 401, { error: 'not signed in' });
     const [row, profs] = await Promise.all([rowOf(user.id), profile.lookup([user.id])]);
     const prof = profs[user.id];
-    return json(res, 200, { season: SEASON, me: row ? publicRow(row, prof)
+    return json(res, 200, { season: R.SEASON.id, me: row ? publicRow(row, prof)
       : { name: prof ? prof.name : null, country: prof ? prof.country : null, rp: 0, wins: 0, races: 0, tier: 'bronze', share: false } });
   }
   return json(res, 404, { error: 'not found' });
@@ -102,4 +105,4 @@ exports.handle = (req, res, url) => {
     if (!res.headersSent) json(res, 500, { error: 'server error' });
   });
 };
-Object.assign(exports, { enabled: sb.enabled, SEASON, SEASON_END, seasonOver, TIERS, RP_TABLE, tierOf, rpDelta, saveRace, iconOf });
+Object.assign(exports, { enabled: sb.enabled, seasonOver, TIERS, RP_TABLE, tierOf, rpDelta, saveRace, iconOf });

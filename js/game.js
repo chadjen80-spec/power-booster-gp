@@ -6,6 +6,9 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const rand = (a, b) => a + Math.random() * (b - a);
   const wrapAngle = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+  // Convert the original 60 Hz position and height gains to exponential decay rates.
+  const REMOTE_FOLLOW = -60 * Math.log(1 - 12 / 60);
+  const REMOTE_HEIGHT = -60 * Math.log(1 - 14 / 60);
   const audio = PB.audio;
 
   const LAPS = 3;
@@ -25,6 +28,21 @@
     lightning: { name: 'สายฟ้า', desc: 'ฟ้าผ่าคนที่อยู่ใกล้ที่สุด 1 คนให้ช็อต (โล่กันได้)', color: 0xffe14a },
     radiant: { name: 'พลังแสง', desc: 'ล้างสถานะไม่ดี กันการชนและสิ่งกีดขวาง และกันการโจมตีได้ 1 ครั้ง', color: 0xffd23a },
   };
+  // Passives: one per racer (by character id), always on, the same in every mode including Ranked, and never sold.
+  // They change how fast a racer charges, recovers or earns turbo time, never top speed: raceguard.js caps speed from
+  // the stats alone. The numbers are read through Racer.mod(), so a racer without a passive runs on the plain rules.
+  const PASSIVES = {
+    nova: { icon: '🔋', name: 'ไอดอลชาร์จไว', desc: 'เกจ Booster ชาร์จเองเร็วขึ้น 12%', gaugeRegen: 1.12 },
+    blaze: { icon: '🔥', name: 'ไฟไม่มอด', desc: 'เทอร์โบจากการดริฟต์นานขึ้น 0.3 วินาที', driftTurboAdd: 0.3 },
+    frost: { icon: '🧊', name: 'ใจเย็นดั่งน้ำแข็ง', desc: 'ฟื้นจากการหมุน ช็อต ไฟลวก และลื่น เร็วขึ้น เวลาที่โดนสั้นลง 25%', hitTime: 0.75 },
+    leaf: { icon: '🍃', name: 'ลงพื้นนุ่มนวล', desc: 'บูสต์ตอนลงพื้นหลังกระโดดนานขึ้น 40%', landTurbo: 1.4 },
+    ruby: { icon: '🔮', name: 'พลังเวทเอ่อล้น', desc: 'เกจท่าไม้ตายเต็มเร็วขึ้น 20%', ultCharge: 1.2 },
+    dusk: { icon: '🦇', name: 'เงาตามตัว', desc: 'จี้ท้ายคันหน้าในระยะ 16 เมตร เกจ Booster ชาร์จเร็วขึ้น 40%', draftRegen: 1.4 },
+    sky: { icon: '🎧', name: 'จับจังหวะดริฟต์', desc: 'ดริฟต์สั้นลง 20% ก็ได้เทอร์โบ', driftNeed: 0.8 },
+    sunny: { icon: '☀️', name: 'พลังบวก', desc: 'เก็บกล่องไอเทมแล้วได้เกจ Booster เพิ่มอีก 6% (รวมเป็น 18%)', boxGaugeAdd: 6 },
+  };
+  const DRAFT_DIST = 16, DRAFT_CONE = 0.9;       // Neon: how close behind a racer, and how straight ahead it must be (cosine)
+  const DRIFT_T1 = 0.9, DRIFT_T2 = 2;            // seconds of drifting for the small / big turbo
   // status effects from other racers' ultimates don't touch Shadow Veil or Radiant
   const unstoppable = r => r.stage === 4 && (r.def.ult === 'veil' || r.def.ult === 'radiant');
   const veiled = r => r.stage === 4 && r.def.ult === 'veil';
@@ -34,10 +52,14 @@
   const EMP_DELAY = 10;                          // seconds an EMP counts down over each target's head before it strikes
   const BOOST_MIN = 20;                          // gauge % needed for a short Lv.1-only boost
   const GRAVITY = 34;
+  const FALL_DURATION = 1.3;   // seconds before returning to the road
   const MINE_SIZE = 2.7, MINE_HIT = 3.5;   // TNT crate edge and pick-up radius
   const BOUNCE_T = 0.6;
   const SHIELD_CHARGE = 4;   // ultimate charge for a hit the shield blocked (a real hit gives 6-15)   // seconds a hit pops the racer up into the air (visual only)
   const START_EARLY = 0.3, START_LATE = 0.35;    // perfect-start window around GO, in seconds before / after
+  const START_EPS = 1e-9;   // ignore roundoff from accumulating frame deltas at start boundaries
+  const GO_AT = 1;   // countdown reaches GO at one second remaining
+  const GRID_CD = GO_AT + (PB.RULES.COUNTDOWN_MS ?? 3200) / 1000;   // older offline caches lack the rule
   const DIFFICULTY = [{ skill: [0.78, 0.86], rubber: 0.06, item: 0.6 }, { skill: [0.86, 0.94], rubber: 0.09, item: 1 }, { skill: [0.93, 1.0], rubber: 0.12, item: 1.4 }];
 
   // Item-slot picture of the TNT crate, matching the red box with the yellow TNT label dropped on the track
@@ -65,6 +87,9 @@
     turbo: { icon: '🔥', name: 'เทอร์โบ' },
     emp: { icon: '⚡', name: 'EMP ช็อกทุกคัน (นับถอยหลัง 10 วิ)' },
   };
+  const isItem = it => typeof it === 'string' && Object.prototype.hasOwnProperty.call(ITEMS, it);
+  const isBotItem = it => it !== 'emp' && isItem(it);
+  const BOT_ROLL_TIME = 0.5;
   const ITEM_TABLE = [
     { mine: 4, shield: 3, bomb: 2, turbo: 1 },                         // 1st-2nd
     { missile: 3, bomb: 3, mine: 2, shield: 2, turbo: 2 },             // 3rd-5th
@@ -108,25 +133,43 @@
 
   // ---------------- input ----------------
   const keys = {};
+  const touchHeld = new Set();
+  const held = code => keys[code] || touchHeld.has(code);
   const pressed = new Set();
   window.addEventListener('keydown', e => {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-    if (!keys[e.code]) pressed.add(e.code);
+    if (e.repeat || document.hidden) return;   // a held key can repeat after switching back
+    if (!held(e.code)) pressed.add(e.code);
     keys[e.code] = true;
   });
   window.addEventListener('keyup', e => { keys[e.code] = false; });
-  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-  const down = (...codes) => codes.some(c => keys[c]);
+  const down = (...codes) => codes.some(held);
   const hit = (...codes) => codes.some(c => pressed.has(c));
-  const gasHit = () => hit('KeyW', 'ArrowUp') || (vin.touch && hit('Space'));   // a fresh press of the throttle (touch DRIFT also runs)
+  const gasHit = () => hit('KeyW', 'ArrowUp', 'TouchDrift');
   // virtual input for touch controls (js/touch.js): held buttons map onto key codes, steering is analog
   const vin = { steer: null, touch: false };   // touch: on-screen controls are in use
   PB.input = {
-    hold(code, on) { if (on && !keys[code]) pressed.add(code); keys[code] = on; },
+    hold(code, on) {
+      // Only the on-screen DRIFT button doubles as throttle, even when switching controls mid-press.
+      const button = code === 'Space' ? 'TouchDrift' : code;
+      if (on && !held(button)) pressed.add(button);
+      if (on) touchHeld.add(button);
+      else touchHeld.delete(button);
+    },
     tap(code) { pressed.add(code); },
     setSteer(v) { vin.steer = v; },
     setTouchMode(on) { vin.touch = on; },
   };
+
+  function resetRaceInput() {
+    for (const k in keys) keys[k] = false;
+    touchHeld.clear();
+    pressed.clear();
+    vin.steer = null;
+  }
+  window.addEventListener('blur', resetRaceInput);
+  window.addEventListener('pagehide', resetRaceInput);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) resetRaceInput(); });
 
   // ---------------- menu showroom ----------------
   const menu = { scene: new THREE.Scene(), model: null, t: 0, yaw: 0.45, spin: 0, drag: null };   // yaw: showroom turntable angle, spin: its fling speed
@@ -195,8 +238,8 @@
     audio.sfx('select');
     if (name !== 'ranked' && rk.queued) leaveQueue();   // leaving the Ranked screen gives up the queue spot
     state.screen = name;
-    if (name === 'title') { endRace(); show('scr-title'); setMenuModel(PB.shop.dress(PB.CHARACTERS[state.charIdx], PB.shop.skin)); updatePassBadge(); }
-    if (name === 'char') { endRace(); show('scr-char'); selectChar(state.charIdx); }
+    if (name === 'title') { endRace(); show('scr-title'); setMenuModel(myDress(PB.CHARACTERS[state.charIdx])); checkSeason(); updatePassBadge(); }
+    if (name === 'char') { endRace(); show('scr-char'); openMastery(false); selectChar(state.charIdx); }
     if (name === 'track') { endRace(); show('scr-track'); }
     if (name === 'shop' || name === 'pass' || name === 'offer') metric('screen', { s: name });
     if (name === 'shop') { endRace(); show('scr-shop'); openShop(); }
@@ -219,7 +262,7 @@
     if (state.mode === 'solo') { goScreen('track'); return; }
     if (state.mode === 'boss') { startRace(null, { boss: true }); return; }
     if (state.mode === 'ranked') { goScreen('ranked'); return; }
-    if (PB.net.room) { PB.net.send({ t: 'setChar', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, tune: myTune() }); goScreen('lobby'); }
+    if (PB.net.room) { PB.net.send({ t: 'setChar', ...myRacer(), tune: myTune() }); goScreen('lobby'); }
     else goScreen('online');
   });
   $('btn-shop').addEventListener('click', () => { audio.init(); goScreen('shop'); });
@@ -271,7 +314,7 @@
     $('on-msg').textContent = 'กำลังเชื่อมต่อ...';
     try { await PB.net.connect(server, () => { $('on-msg').textContent = WAKING; }); }
     catch (e) { $('on-msg').textContent = `เชื่อมต่อเซิร์ฟเวอร์ ${server} ไม่ได้ (เปิด server.js แล้วหรือยัง?)`; return; }
-    PB.net.send(Object.assign({ name, char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, tune: myTune() }, msg));
+    PB.net.send(Object.assign({ name, ...myRacer(), tune: myTune() }, msg));
   }
   $('btn-create').addEventListener('click', () => connectAnd({ t: 'create', mode: 'friends' }));
   $('btn-create-bots').addEventListener('click', () => connectAnd({ t: 'create', mode: 'bots' }));
@@ -344,8 +387,10 @@
     $('lb-url').textContent = local && room.lan && room.lan.length ? room.lan.join(' หรือ ') : here;
     const slots = room.players.map(p => {
       const c = PB.CHARACTERS.find(x => x.id === p.char) || PB.CHARACTERS[0];
-      return `<li class="${p.id === PB.net.id ? 'me' : ''}"><img src="${portraits[c.id] || ''}" alt="">` +
-        `<div><div class="nm">${p.id === room.host ? '👑 ' : ''}${esc(p.name)}</div><div class="sub">${c.name}${p.tune ? ' • ⚙ ' + p.tune.speed + '/' + p.tune.accel + '/' + p.tune.handling : ''}${p.id === PB.net.id ? ' • คุณ' : ''}</div></div></li>`;
+      const look = RULES.masteryLook(c.id, p.ml || 0);
+      return `<li class="${p.id === PB.net.id ? 'me' : ''}${look.frame ? ' framed' : ''}"><img src="${portraits[c.id] || ''}" alt="">` +
+        `<div><div class="nm">${p.id === room.host ? '👑 ' : ''}${esc(p.name)}</div><div class="sub">${c.name}${p.tune ? ' • ⚙ ' + p.tune.speed + '/' + p.tune.accel + '/' + p.tune.handling : ''}${p.id === PB.net.id ? ' • คุณ' : ''}</div>` +
+        `${look.title ? `<div class="mst-title">🎖️ ${look.title}</div>` : ''}</div></li>`;
     });
     for (let i = room.players.length; i < 8; i++) slots.push(`<li class="empty">${room.mode ? 'ว่าง • รอผู้เล่น...' : '🤖 บอท AI'}</li>`);
     $('lb-players').innerHTML = slots.join('');
@@ -398,7 +443,7 @@
     if (!acc.enabled) { renderRanked(); return; }
     try {
       const lb = await acc.api('/api/ranked/leaderboard');
-      Object.assign(rk, { tiers: lb.tiers, top: lb.top, season: lb.season, seasonEnd: lb.seasonEnd || 0, rpTable: lb.rpTable || [] });
+      Object.assign(rk, { tiers: lb.tiers, top: lb.top, season: lb.season, seasonName: lb.seasonName || '', seasonEnd: lb.seasonEnd || 0, rpTable: lb.rpTable || [] });
       rk.me = acc.user ? (await acc.api('/api/ranked/me')).me : null;
       if (rk.me && rk.me.races > 0 && store.get('pb-share') === null) $('rk-share').checked = !!rk.me.share;
     } catch (e) { $('rk-msg').textContent = 'โหลดข้อมูล Ranked ไม่สำเร็จ ลองใหม่อีกครั้ง'; }
@@ -411,7 +456,7 @@
     $('rk-howto').innerHTML = '<ul>' +
       `<li>ซีซัน ${rk.season}${end ? ` จบวันที่ ${end} เวลา 23:59 น. (เวลาไทย) ซีซันใหม่เริ่มนับแต้มใหม่จาก 0` : ''}</li>` +
       '<li>เข้าสู่ระบบแล้วกด หาแมตช์: เริ่มเมื่อมีผู้เล่นจริง 2 คนขึ้นไปรอครบ 20 วินาที หรือครบ 8 คน บอทเติมที่ว่าง สุ่มด่าน ไอเทมเปิดเสมอ</li>' +
-      '<li>ทุกคนใช้ค่าสถานะมาตรฐานของตัวละคร (ปรับค่าไม่ได้) สกินเปลี่ยนแค่สี ของที่ซื้อด้วยเงินจริงไม่มีผลกับความเร็ว ไอเทม หรือ Booster</li>' +
+      '<li>ทุกคนใช้ค่าสถานะมาตรฐานและความสามารถติดตัวของตัวละคร (ปรับค่าไม่ได้) สกินเปลี่ยนแค่สี ของที่ซื้อด้วยเงินจริงไม่มีผลกับความเร็ว ไอเทม หรือ Booster</li>' +
       '<li>แข่ง 3 รอบ เซิร์ฟเวอร์ตัดสินอันดับเองจากการขับที่ตรวจแล้ว ข้อมูลผิดปกติ (เร็วเกินจริง วาร์ป รอบไม่ครบ) นับเป็นอันดับท้าย</li>' +
       '<li>หลังคนแรกเข้าเส้นชัย คนอื่นมีเวลา 90 วินาที ไม่จบหรือออกกลางคันนับต่อท้ายตามจำนวนรอบที่ขับได้</li>' +
       '<li>แต้มคิดจากอันดับในผู้เล่นจริงเท่านั้น ยิ่งคนเยอะยิ่งได้/เสียมาก ระดับบรอนซ์ไม่เสียแต้ม แต้มไม่ต่ำกว่า 0</li>' +
@@ -421,7 +466,7 @@
   }
   function renderRanked() {
     const on = acc.enabled, signed = on && !!acc.user;
-    $('rk-season').textContent = `ซีซัน ${rk.season}`;
+    $('rk-season').textContent = `ซีซัน ${rk.season}${rk.seasonName ? ' • ' + rk.seasonName : ''}`;
     renderRankedRules();
     $('rk-off').classList.toggle('hidden', on);
     $('rk-off').textContent = PB.isApp ? 'Ranked เล่นได้บนเว็บไซต์ของเกม' : 'Ranked ยังไม่เปิดบนเซิร์ฟเวอร์นี้ (ต้องตั้งค่า Supabase ก่อน ดู docs/PAYMENTS.md)';
@@ -476,7 +521,7 @@
     const token = await acc.token();
     if (!token) { $('rk-msg').textContent = 'กรุณาเข้าสู่ระบบใหม่อีกครั้ง'; return; }
     state.mode = 'ranked';
-    PB.net.send({ t: 'rankedQueue', token, name, share: $('rk-share').checked, char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin });
+    PB.net.send({ t: 'rankedQueue', token, name, share: $('rk-share').checked, ...myRacer() });
     rk.queued = true;
     $('rk-msg').textContent = ''; $('rk-qtext').textContent = 'กำลังเข้าคิว...';
     renderRanked();
@@ -542,20 +587,47 @@
     const now = performance.now();
     for (const pk of m.r || []) {
       const r = race.racers.find(q => q.netId === pk.id);
-      if (r && !r.auth) { pk.at = now; r.net = pk; }
+      if (r && !r.auth) {
+        // A stalled tab can receive the whole fall and recovery before the next frame.
+        // Keep the return event with the newest position even after protection expires.
+        const prev = r.net || r.handoffState;
+        r.handoffState = null;
+        const wasFalling = prev ? prev.a === 2 : r.falling;
+        const timerRestarted = pk.rt > (prev?.rt ?? r.respawnT);
+        pk.respawned = pk.a !== 2 && (wasFalling || timerRestarted || prev?.respawned === true);
+        pk.controller = m.from || r.netId;
+        pk.at = now; pk.pending = true; r.net = pk;
+      }
     }
   });
   net.on('event', m => {
     if (!race || !race.online) return;
     if (m.e === 'item') {
+      if (!isItem(m.it)) return;
       const r = race.racers.find(q => q.netId === m.r);
-      if (r && !r.auth) applyItem(r, m);
+      if (r && !r.auth && !r.finishReported) {
+        applyItem(r, m);
+        // Retire the spent item and only its own timer in the preceding state.
+        const previous = r.net || r.handoffState;
+        if (previous) previous.botItem = previous.botRoll = undefined;
+        if (previous && m.it === 'shield') previous.sh = undefined;
+        if (previous && m.it === 'turbo') previous.tu = undefined;
+        // Use the driver's exact post-item charge. Our local standings can differ.
+        if (r.def.ult && (previous?.st ?? r.stage) !== 4 && Number.isFinite(m.u) && m.u >= 0 && m.u <= 100) {
+          if (previous) previous.u = m.u;
+          r.ult = m.u;
+        }
+      }
     } else if (m.e === 'boom') {
       const p = race.projectiles.find(q => q.id === m.pid);
       if (p) { p.pos.set(m.x, m.y, m.z); detonate(p, !!m.ab); }
     } else if (m.e === 'ult') {
-      const r = race.racers.find(q => q.netId === m.r), tg = race.racers.find(q => q.netId === m.tg) || null;
-      if (r && !r.auth) lightningStrike(r, tg);
+      if (m.r == null) return;
+      const r = race.racers.find(q => q.netId === m.r);
+      if (!r || r.auth || r.finishReported) return;
+      // A target can finish in transit. Show the usual sky bolt without hitting another racer.
+      const tg = m.tg == null ? null : race.racers.find(q => q.netId === m.tg && !q.finishReported);
+      lightningStrike(r, tg || null);
     } else if (m.e === 'mine') {
       const mn = race.mines.find(q => q.id === m.pid);
       if (mn && !mn.dead) { mn.dead = true; explode(mn.pos.clone(), 5, 0xff5020); }
@@ -566,8 +638,54 @@
     if (state.screen === 'lobby') renderLobby();
     if (!race || !race.online) return;
     const r = race.racers.find(q => q.netId === m.id);
-    if (r && r.ctrl === 'remote') { r.ctrl = 'bot'; r.net = null; bigMsg(`${r.name} ออกจากเกม`, true); }
+    if (r && r.ctrl === 'remote') {
+      r.ctrl = 'bot';
+      bigMsg(`${r.name} ออกจากเกม`, true);
+    }
+    takeOverBots(m.id);
   });
+  // A host change can transfer existing bots as well as the departing racer.
+  function takeOverBots(departedId) {
+    for (const r of race.racers) {
+      if (r.ctrl !== 'bot' || (!r.net && !r.handoffState)) continue;
+      if (!r.auth) {
+        // The next host can leave before sending its first update for this bot.
+        if (r.net?.controller !== departedId) continue;
+        if (race.phase !== 'countdown') r.handoffState = r.net;
+        r.net = null;
+        continue;
+      }
+      // Stop waiting before applying any queued state, exactly once.
+      r.net = r.net || r.handoffState;
+      r.handoffState = null;
+      if (race.phase !== 'countdown') {
+        if (r.net.pending) r.updateRemote(0, race.track, true);
+        // The server identifies the controller separately from the bot it drives.
+        const { botItem, botWait, botRoll, controller } = r.net;
+        if (race.items && !r.finished && controller !== r.netId && !r.item && r.rolling <= 0) {
+          if (isBotItem(botItem) && Number.isFinite(botWait) && botWait >= 0 && botWait <= 4) {
+            r.item = botItem;
+            r.aiItemTimer = botWait;
+          } else if (isBotItem(botRoll?.it) && Number.isFinite(botRoll.left) &&
+                     botRoll.left > 0 && botRoll.left <= BOT_ROLL_TIME) {
+            // The original pickup already selected an item and charged the gauge.
+            r.pendingItem = botRoll.it;
+            r.rolling = botRoll.left;
+          }
+        }
+        // Smoothing may put the board across the line from its reported lap.
+        // Start local physics on the reported side without replaying the pose.
+        const { i, x, y, z } = r.net, { N } = race.track;
+        if (Number.isInteger(i) && i >= 0 && i < N && Math.abs(r.idx - i) > N / 2 &&
+            Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+          r.pos.set(x, y, z);
+          r.idx = i;
+          r.progress = (r.lap - 1) * N + i;
+        }
+      }
+      r.net = null;
+    }
+  }
   // the server is shutting down (an update or the free plan going to sleep): rooms and races on it are gone
   net.on('serverRestart', () => {
     if (race && race.online && race.ranked) $('res-ranked').textContent = 'เซิร์ฟเวอร์รีสตาร์ต: Ranked รอบนี้ไม่นับแต้ม';
@@ -579,6 +697,7 @@
       // finish the race offline: everyone else becomes a local bot (a Ranked race the server never finished earns no RP)
       race.online = false;
       race.racers.forEach(r => { if (r.ctrl === 'remote') r.ctrl = 'bot'; });
+      takeOverBots();
       bigMsg(PB.net.restarting ? 'เซิร์ฟเวอร์รีสตาร์ต' : 'หลุดจากเซิร์ฟเวอร์', true);
       if (race.ranked && !rk.result) rk.result = { error: true, lost: true };
     } else if (state.screen === 'lobby') {
@@ -612,7 +731,7 @@
     PB.CHARACTERS.forEach((c, i) => {
       const d = document.createElement('div');
       d.className = 'char-card';
-      d.innerHTML = `<img src="${portraits[c.id]}" alt=""><span>${c.name}</span>`;
+      d.innerHTML = `<img src="${portraits[c.id]}" alt=""><i class="mst-lv"></i><span>${c.name}</span>`;
       d.addEventListener('click', () => { audio.sfx('select'); selectChar(i); });
       grid.appendChild(d);
     });
@@ -624,10 +743,58 @@
     $('char-name').textContent = c.name;
     $('char-title').textContent = c.title;
     const u = c.ult && ULTS[c.ult];
+    const ps = PASSIVES[c.id];
+    $('char-passive').innerHTML = ps ? `${ps.icon} ติดตัว: <b>${ps.name}</b> — ${ps.desc}` : '';
     $('char-ult').innerHTML = u ? `★ ท่าไม้ตาย Lv.4: <b>${u.name}</b> — ${u.desc}` : 'ท่าไม้ตาย Lv.4: ยังไม่มี (เร็วๆ นี้)';
     showStats(c);
-    setMenuModel(PB.shop.dress(c, PB.shop.skin));
+    showMastery(c);
+    setMenuModel(myDress(c));
   }
+
+  // ---------------- character mastery: levels earned by racing with a character (js/rules.js R.MASTERY) ----------------
+  // The jet colour from mastery can be turned on or off per character; until the player chooses, it shows on the default
+  // skin only, so it never covers a skin someone picked for its flame.
+  const FLAME_KEY = 'pb-mflame';
+  const flamePref = (() => { try { return JSON.parse(localStorage.getItem(FLAME_KEY)) || {}; } catch (e) { return {}; } })();
+  const flameOn = id => (typeof flamePref[id] === 'boolean' ? flamePref[id] : PB.shop.skin === 'default');
+  // a racer's def in a skin, with the mastery jet colour on top when it is unlocked and on
+  function dressAs(c, skin, level, flame) {
+    const def = PB.shop.dress(c, skin), look = RULES.masteryLook(c.id, level || 0);
+    return flame && look.flame !== null ? Object.assign({}, def, { flame: look.flame, rainbow: false }) : def;
+  }
+  const myDress = c => dressAs(c, PB.shop.skin, PB.pass.mastery(c.id).level, flameOn(c.id));
+  // what the server is told about our racer (it looks the mastery level up itself)
+  const myRacer = () => { const c = PB.CHARACTERS[state.charIdx]; return { char: c.id, skin: PB.shop.skin, mf: flameOn(c.id) }; };
+  function masteryRewardText(id, level) {
+    const rw = RULES.masteryReward(id, level);
+    if (!rw) return '';
+    if (rw.coins) return `🪙 ${rw.coins}`;
+    const dot = rw.flame !== undefined ? `<i class="mst-dot" style="background:${hex(rw.flame)}"></i>สีไฟไอพ่น` : '';
+    return [rw.title ? `ฉายา “${rw.title}”` : '', dot, rw.frame ? 'กรอบชื่อทอง' : ''].filter(Boolean).join(' + ');
+  }
+  function showMastery(c) {
+    const m = PB.pass.mastery(c.id), look = RULES.masteryLook(c.id, m.level);
+    document.querySelectorAll('.char-card .mst-lv').forEach((e, i) => { const l = PB.pass.mastery(PB.CHARACTERS[i].id).level; e.textContent = l > 1 ? l : ''; });
+    $('char-title').textContent = c.title + (look.title ? ` • 🎖️ ${look.title}` : '');
+    $('mst-level').textContent = `Lv.${m.level}`;
+    $('mst-bar').style.width = (m.need ? m.into / m.need : 1) * 100 + '%';
+    $('mst-text').textContent = m.need ? `${m.into.toLocaleString()}/${m.need.toLocaleString()}` : 'สูงสุดแล้ว';
+    $('mst-flame').classList.toggle('hidden', look.flame === null);
+    $('mst-flame').textContent = flameOn(c.id) ? '🔥 ไฟประจำตัว: เปิด' : '🔥 ไฟประจำตัว: ปิด';
+    $('mst-flame').setAttribute('aria-pressed', flameOn(c.id));
+    let rows = '';
+    for (let l = 2; l <= RULES.MASTERY_MAX; l++) rows += `<li class="${l <= m.level ? 'got' : ''}"><b>Lv.${l}</b><span>${masteryRewardText(c.id, l)}</span>${l <= m.level ? '✔' : ''}</li>`;
+    $('mst-list').innerHTML = rows;
+  }
+  const openMastery = on => { $('mst-panel').classList.toggle('hidden', !on); $('mst-open').setAttribute('aria-expanded', on); };
+  $('mst-open').addEventListener('click', () => { audio.sfx('select'); openMastery($('mst-panel').classList.contains('hidden')); });
+  $('mst-close').addEventListener('click', () => openMastery(false));
+  $('mst-flame').addEventListener('click', () => {
+    const c = PB.CHARACTERS[state.charIdx];
+    flamePref[c.id] = !flameOn(c.id);
+    try { localStorage.setItem(FLAME_KEY, JSON.stringify(flamePref)); } catch (e) { /* storage unavailable */ }
+    audio.sfx('select'); showMastery(c); setMenuModel(myDress(c));
+  });
 
   // ---------------- stat tuning: a fixed budget of points per racer ----------------
   // The budget is the sum of the racer's own stats. Points can be moved between speed / accel / handling, each staying
@@ -755,7 +922,7 @@
     audio.sfx('finish');
     pickSkin(id);
     $('shop-msg').textContent = 'ใส่สกินแล้ว!';
-    if (PB.net.room) PB.net.send({ t: 'setChar', char: PB.CHARACTERS[state.charIdx].id, skin: PB.shop.skin, tune: myTune() });
+    if (PB.net.room) PB.net.send({ t: 'setChar', ...myRacer(), tune: myTune() });
   });
 
   // ---------------- daily missions + season pass ----------------
@@ -766,6 +933,17 @@
     const k = PB.shop.find(rw.skin);
     return `<span class="rw-sw" style="background:${swatch(k.id)}"></span><b class="r-${k.rarity}">${k.name}</b>`;
   }
+  // a season that ended while we were away (or with the game open): move on to the new one and say what was paid out
+  function seasonEnded(e) {
+    if (!e) return;
+    const got = [e.coins ? `🪙 ${e.coins.toLocaleString()}` : '', ...e.skins.map(id => 'สกิน ' + PB.shop.find(id).name)].filter(Boolean).join(' + ');
+    PB.toast(`🌊 ซีซัน ${RULES.SEASON.id} ${RULES.SEASON.name} เริ่มแล้ว!` + (got ? ` รางวัลซีซัน ${e.season} ที่ยังไม่ได้กดรับ: ${got}` : ''));
+  }
+  PB.econ.onEnded = seasonEnded;
+  function checkSeason() {
+    seasonEnded(pass.takeEnded());
+    if (pass.stale) PB.econ.refresh().catch(e => console.warn('[season]', e));   // an account: the server moves it on
+  }
   function updatePassBadge() { $('pass-dot').classList.toggle('hidden', !pass.pending()); }
   function renderPass() {
     const tier = pass.tier, pr = pass.progress();
@@ -773,7 +951,10 @@
     $('ps-tier').textContent = tier;
     $('ps-xpbar').style.width = (pr ? pr.into / pr.need : 1) * 100 + '%';
     $('ps-xptext').textContent = pr ? `${pr.into.toLocaleString()} / ${pr.need.toLocaleString()} XP ถึง TIER ${tier + 1}` : 'ครบทุกขั้นแล้ว!';
-    $('ps-days').textContent = `เหลือ ${pass.daysLeft()} วัน`;
+    const days = pass.daysLeft(), next = pass.NEXT_SEASON;
+    $('ps-days').textContent = `เหลือ ${days} วัน`;
+    $('ps-next').classList.toggle('hidden', !next || days > 14);
+    if (next) $('ps-next').textContent = `🌊 ซีซัน ${next.id} ${next.name} เริ่มต่อทันทีที่ซีซันนี้จบ รางวัลที่ถึงขั้นแล้วแต่ยังไม่กดรับ ระบบจะรับให้เอง`;
     $('ms-reset').textContent = `ภารกิจใหม่ใน ${pass.resetIn()} ชม.`;
     const ms = pass.missions();
     $('ms-list').innerHTML = ms.map(m => `<li class="${m.done ? 'done' : ''}"><div class="ms-text">${m.done ? '✅ ' : ''}${m.text}` +
@@ -821,6 +1002,7 @@
     renderPass();
   }
   function openPass() {
+    checkSeason();
     $('ps-msg').textContent = '';
     renderPass();
     // scroll the reward track to the next tier to reach
@@ -903,10 +1085,8 @@
   $('wl-logout').addEventListener('click', () => PB.account.logout());
   $('wl-profile').addEventListener('click', () => openOnboard(true));
 
-  // ---------------- new player: male/female and a racer, a name and a country, then the tutorial ----------------
-  // the racers each choice offers (the first is picked to start with)
-  const GENDER_CHARS = { m: ['sunny', 'blaze', 'frost', 'dusk'], f: ['nova', 'leaf', 'ruby', 'sky'] };
-  const ob = { gender: null, char: null, edit: false, step: 1 };
+  // ---------------- new player: a racer (all of them in one list), a name and a country, then the tutorial ----------------
+  const ob = { char: null, edit: false, step: 1 };
   const RULES = PB.RULES;
   // the player's own racer in races on this device: their profile name (the racer's name until they have one)
   const myName = () => (PB.profile.current ? PB.profile.current.name : null);
@@ -915,7 +1095,7 @@
   // edit: change name/country later (from the 👤 screen); otherwise the first-time setup that ends in the tutorial
   function openOnboard(edit) {
     const p = PB.profile.current;
-    Object.assign(ob, { edit, gender: p ? p.gender : null, char: p && p.char ? p.char : null, step: edit && p ? 2 : 1 });
+    Object.assign(ob, { edit, char: p && p.char ? p.char : null, step: edit && p ? 2 : 1 });
     goScreen('onboard');
   }
   const tutRewardOpen = () => {
@@ -928,11 +1108,8 @@
     $('ob-step2').classList.toggle('hidden', ob.step !== 2);
     $('ob-msg').textContent = '';
     if (ob.step === 1) {
-      document.querySelectorAll('[data-gender]').forEach(b => b.classList.toggle('sel', b.dataset.gender === ob.gender));
-      $('ob-chars').innerHTML = ob.gender ? GENDER_CHARS[ob.gender].map(id => {
-        const c = PB.CHARACTERS.find(x => x.id === id);
-        return `<button class="ob-char${id === ob.char ? ' sel' : ''}" data-char="${id}"><img src="${portraits[id] || ''}" alt=""><b>${esc(c.name)}</b><small>${esc(c.title)}</small></button>`;
-      }).join('') : '<div class="ob-hint">เลือกตัวละครชายหรือหญิงก่อน</div>';
+      $('ob-chars').innerHTML = PB.CHARACTERS.map(c =>
+        `<button class="ob-char${c.id === ob.char ? ' sel' : ''}" data-char="${c.id}"><img src="${portraits[c.id] || ''}" alt=""><b>${esc(c.name)}</b><small>${esc(c.title)}</small></button>`).join('');
       $('ob-next').disabled = !ob.char;
       return;
     }
@@ -947,15 +1124,10 @@
     const T = RULES.TUTORIAL_REWARD;
     $('ob-reward').textContent = tutRewardOpen() ? `รับ 🪙 ${T.coins} + ${T.xp} XP` : '1 นาที';
   }
-  document.querySelectorAll('[data-gender]').forEach(b => b.addEventListener('click', () => {
-    audio.init(); audio.sfx('select');
-    if (ob.gender !== b.dataset.gender) { ob.gender = b.dataset.gender; ob.char = GENDER_CHARS[ob.gender][0]; }
-    renderOnboard(); showcaseChar(ob.char);
-  }));
   $('ob-chars').addEventListener('click', e => {
     const b = e.target.closest('[data-char]');
     if (!b) return;
-    audio.sfx('select'); ob.char = b.dataset.char; renderOnboard(); showcaseChar(ob.char);
+    audio.init(); audio.sfx('select'); ob.char = b.dataset.char; renderOnboard(); showcaseChar(ob.char);
   });
   // the picked racer stands on the menu stage behind the panel
   function showcaseChar(id) {
@@ -970,8 +1142,7 @@
     btns.forEach(b => { b.disabled = true; });
     $('ob-msg').textContent = 'กำลังบันทึก...';
     try {
-      const p = await PB.profile.save({ name: $('ob-name').value, gender: ob.gender || (PB.profile.current || {}).gender || 'm',
-        country: $('ob-country').value, char: ob.char });
+      const p = await PB.profile.save({ name: $('ob-name').value, country: $('ob-country').value, char: ob.char });
       store.set('pb-name', p.name); $('on-name').value = p.name; $('rk-name').value = p.name;
       if (ob.char) showcaseChar(ob.char);
       $('ob-msg').textContent = '';
@@ -1289,8 +1460,9 @@
       this.ctrl = opts.ctrl || (isPlayer ? 'local' : 'bot');
       this.netId = opts.netId;
       this.net = null;   // latest network state for racers simulated elsewhere
+      this.handoffState = null;   // last driver packet while waiting for the host
       this.model = PB.buildRacerModel(def);
-      if (this.ctrl === 'remote') this.model.root.add(makeNameTag(this.name));
+      if (this.ctrl === 'remote') this.model.root.add(makeNameTag(this.name, opts.look));
       scene.add(this.model.root);
       this.trail = new Trail(scene, 46);
       const s = track.samples[idx];
@@ -1312,6 +1484,7 @@
       this.air = false; this.vy = 0; this.airTime = 0; this.onRamp = null;
       this.falling = false; this.fallT = 0; this.respawnT = 0;
       this.moveHeading = this.heading;   // travel direction; lags the nose on slippery tracks
+      this.passive = PASSIVES[def.id] || {}; this.passiveT = 0;   // passiveT: seconds the HUD keeps showing it at work
       const st = def.stats;
       this.maxSpeed = 70 + (st.speed - 3) * 2.6;
       this.accel = 32 + (st.accel - 3) * 5;
@@ -1326,42 +1499,121 @@
       this.input = { throttle: 0, brake: 0, steer: 0, drift: false };
     }
 
+    // one of the passive's numbers, or the neutral value for racers whose passive does something else
+    mod(k, neutral = 1) { return this.passive[k] ?? neutral; }
+    passiveUsed(secs = 1) { this.passiveT = Math.max(this.passiveT, secs); }
+
+    // 0 = no turbo yet, 1 = small, 2 = big: what releasing the drift now would pay
+    get driftTier() { const k = this.mod('driftNeed'); return this.driftTime > DRIFT_T2 * k ? 2 : this.driftTime > DRIFT_T1 * k ? 1 : 0; }
+
+    // right behind another racer and facing it (a veiled one can't be followed)
+    drafting() {
+      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      return race.racers.some(r => {
+        if (r === this || r.finishReported || r.falling || veiled(r)) return false;
+        const dx = r.pos.x - this.pos.x, dz = r.pos.z - this.pos.z, d = Math.hypot(dx, dz);
+        return d > 0.5 && d < DRAFT_DIST && (dx * fx + dz * fz) / d > DRAFT_CONE;
+      });
+    }
+
     get forward() { return new V3(Math.sin(this.heading), 0, Math.cos(this.heading)); }
 
     // true when this browser simulates the racer: our own player, and the bots when we host (or play solo)
     get auth() { return this.ctrl === 'local' || (this.ctrl === 'bot' && (!race.online || PB.net.isHost())); }
 
+    // A finish can be queued until the next frame or a host change.
+    get finishReported() { return this.finished || !!(this.net || this.handoffState)?.f; }
+
     serialize() {
       const r2 = v => Math.round(v * 100) / 100;
+      // Sliding can outlast a drift. Omit the angle from JSON when travelling straight.
+      const slip = r2(wrapAngle(this.moveHeading - this.heading));
+      // Keep human inventory private. A bot's roulette is not yet a usable item.
+      const shareItems = this.ctrl === 'bot' && race.items && !this.finished;
+      const botItem = shareItems && isBotItem(this.item) ? this.item : undefined;
+      const botRoll = shareItems && !this.item && this.rolling > 0 && isBotItem(this.pendingItem)
+        ? { it: this.pendingItem, left: this.rolling } : undefined;
+      // Only a full-gauge boost can chain into an ultimate after a bot takes over.
+      const boostKind = this.stage === 3 && this.freeBoost ? 'free'
+        : this.stage === 1 && this.boostMax === 1 ? 'short' : undefined;
       return { id: this.netId, x: r2(this.pos.x), y: r2(this.pos.y), z: r2(this.pos.z), h: r2(this.heading), s: r2(this.speed),
+        sl: slip || undefined,
+        botItem, botWait: botItem ? this.aiItemTimer : undefined, botRoll,
+        bk: boostKind, u: this.def.ult ? this.ult : undefined, g: this.gauge,
         st: this.stage, stt: r2(this.stageTimer), tu: r2(this.turbo), sp: r2(this.spin), sh: r2(this.shield), sk: r2(this.shock),
-        dr: this.drifting ? this.driftDir : 0, dt: r2(this.driftTime), l: this.lap, i: this.idx, f: this.finished ? 1 : 0,
-        ft: r2(this.finishTime), str: r2(this.input.steer), th: this.input.throttle, g: Math.round(this.gauge),
+        // Rounding an active drift can change its reward when a bot takes over.
+        dr: this.drifting ? this.driftDir : 0, dt: this.drifting ? this.driftTime : 0,
+        l: this.lap, i: this.idx, f: this.finished ? 1 : 0,
+        ft: r2(this.finishTime), str: r2(this.input.steer), th: this.input.throttle,
+        // Wind Glide can land before Lv.4 ends. A later ramp jump is a normal jump.
+        gl: this.air && this.glided && !this.falling ? 1 : undefined,
+        // Keep the full jump duration across takeover, even near the 0.6 s reward threshold.
+        airT: this.air && !this.glided && !this.falling ? this.airTime : undefined,
+        // Preserve the exact respawn frame if a bot takes over mid-fall.
+        fallT: this.falling ? this.fallT : undefined,
         a: this.falling ? 2 : this.air ? 1 : 0, vy: r2(this.vy), rt: r2(this.respawnT) };
     }
 
     // follow the latest network state: extrapolate along the reported velocity and ease toward it
-    updateRemote(dt, track) {
-      const n = this.net;
+    updateRemote(dt, track, takeover = false) {
+      // Count down a newer item locally until the next report supplies its remaining time.
+      const previous = this.net || this.handoffState;
+      if (previous?.sh === undefined) this.shield = Math.max(0, this.shield - dt);
+      if (previous?.tu === undefined) this.turbo = Math.max(0, this.turbo - dt);
+      // Keep the visible pose moving without predicting from a departed driver.
+      if (this.handoffState) return this.updateModel(dt, track.samples[this.idx], this.input);
+      // A peer can reach GO first. Keep its latest packet queued while we show the grid.
+      const n = race.phase === 'countdown' ? null : this.net;
+      const reportedIdx = n && Number.isInteger(n.i) && n.i >= 0 && n.i < track.N ? n.i : null;
       if (n) {
-        const age = Math.min(0.3, (performance.now() - n.at) / 1000);
-        const tx = n.x + Math.sin(n.h) * n.s * age, tz = n.z + Math.cos(n.h) * n.s * age;
-        const dx = tx - this.pos.x, dz = tz - this.pos.z;
-        if (dx * dx + dz * dz > 400) this.pos.set(tx, n.y, tz);
-        else { const k = Math.min(1, 12 * dt); this.pos.x += dx * k; this.pos.z += dz * k; }
-        this.heading += wrapAngle(n.h - this.heading) * Math.min(1, 12 * dt);
-        this.speed = n.s; this.stage = n.st; this.stageTimer = n.stt; this.turbo = n.tu; this.spin = n.sp;
-        this.shield = n.sh; this.shock = n.sk; this.drifting = n.dr !== 0; this.driftDir = n.dr; this.driftTime = n.dt;
-        this.lap = n.l; this.finished = !!n.f; this.finishTime = n.ft; this.gauge = n.g;
+        n.pending = false;
+        const slip = Number.isFinite(n.sl) && Math.abs(n.sl) <= Math.PI ? n.sl : 0;
+        // Hand off the last reported position, without predicting a second physics step.
+        if (n.respawned || takeover) {
+          n.respawned = false;
+          this.pos.set(n.x, n.y, n.z);
+          this.heading = n.h;
+          if (takeover && reportedIdx !== null) this.idx = reportedIdx;
+        } else {
+          const age = Math.min(0.3, (performance.now() - n.at) / 1000);
+          const direction = n.h + slip;
+          const tx = n.x + Math.sin(direction) * n.s * age, tz = n.z + Math.cos(direction) * n.s * age;
+          const dx = tx - this.pos.x, dz = tz - this.pos.z;
+          const k = 1 - Math.exp(-REMOTE_FOLLOW * dt);
+          if (dx * dx + dz * dz > 400) this.pos.set(tx, n.y, tz);
+          else { this.pos.x += dx * k; this.pos.z += dz * k; }
+          this.heading += wrapAngle(n.h - this.heading) * k;
+        }
+        // Preserve the slide relative to the visible board when a bot takes over.
+        this.moveHeading = this.heading + slip;
+        this.speed = n.s; this.stage = n.st; this.stageTimer = n.stt; this.spin = n.sp;
+        this.boostMax = n.st === 1 && n.bk === 'short' ? 1 : 3;
+        this.freeBoost = n.st === 3 && n.bk === 'free';
+        if (Number.isFinite(n.g) && n.g >= 0 && n.g <= 100) this.gauge = n.g;
+        if (n.st === 4) this.ult = 0;
+        else if (Number.isFinite(n.u) && n.u >= 0 && n.u <= 100) this.ult = n.u;
+        if (n.tu !== undefined) this.turbo = n.tu;
+        if (n.sh !== undefined) this.shield = n.sh;
+        this.shock = n.sk;
+        this.drifting = n.dr === -1 || n.dr === 1;
+        this.driftDir = this.drifting ? n.dr : 0;
+        this.driftTime = this.drifting && Number.isFinite(n.dt) && n.dt >= 0 ? n.dt : 0;
+        this.lap = n.l; this.finished = !!n.f; this.finishTime = n.ft;
         this.input.steer = n.str; this.input.throttle = n.th;
         this.air = n.a === 1; this.falling = n.a === 2; this.vy = n.vy || 0; this.respawnT = n.rt || 0;
+        this.glided = this.air && this.def.ult === 'glide' && n.gl === 1;
+        // Keep jump and fall timers in sync with the reported velocity. Never advance either by packet age.
+        this.airTime = this.air && !this.glided && Number.isFinite(n.airT) && n.airT > 0 ? n.airT : 0;
+        this.fallT = this.falling && Number.isFinite(n.fallT) && n.fallT > 0 && n.fallT <= FALL_DURATION ? n.fallT : 0;
         this.model.body.rotation.x = this.falling ? this.model.body.rotation.x + dt * 7 : 0;
-        this.progress = (this.lap - 1) * track.N + n.i;
       }
-      this.idx = track.nearest(this.pos, this.idx);
+      // updateFall keeps the index where the fall began, even if momentum carries the racer past the gap.
+      this.idx = this.falling && reportedIdx !== null ? reportedIdx : track.nearest(this.pos, this.idx);
+      // Use the local track position on the grid and once we control the bot.
+      this.progress = (this.lap - 1) * track.N + (takeover ? this.idx : reportedIdx ?? this.idx);
       const gy = n ? n.y : track.heightAt(this.pos, this.idx);   // reported height, so jumps and falls show
-      this.pos.y += (gy - this.pos.y) * Math.min(1, 14 * dt);
-      this.updateModel(dt, track.samples[this.idx], this.input);
+      this.pos.y += (gy - this.pos.y) * (1 - Math.exp(-REMOTE_HEIGHT * dt));
+      if (!takeover) this.updateModel(dt, track.samples[this.idx], this.input);
     }
 
     // Full gauge: Lv.1 -> Lv.2 -> Lv.3 with a 3s countdown each.
@@ -1397,7 +1649,8 @@
     // ultimate meter: fills from driving well (drifts, air time, items) and faster for racers further back
     chargeUlt(amount) {
       if (!this.def.ult || this.stage === 4) return;
-      this.ult = Math.min(100, this.ult + amount * (1 + (this.place - 1) * 0.12));
+      this.ult = Math.min(100, this.ult + amount * (1 + (this.place - 1) * 0.12) * this.mod('ultCharge'));
+      if (this.passive.ultCharge && amount >= 1) this.passiveUsed();
     }
 
     startUltimate() {
@@ -1413,7 +1666,7 @@
         this.shield = Math.max(this.shield, ULT_TIME);
       }
       if (this.def.ult === 'lightning') {   // strike the nearest racer (ahead first) within range
-        const cands = race.racers.filter(r => r !== this && !r.finished && !veiled(r) && r.pos.distanceTo(this.pos) < 60);
+        const cands = race.racers.filter(r => r !== this && !r.finishReported && !veiled(r) && r.pos.distanceTo(this.pos) < 60);
         cands.sort((a, b) => (a.place < this.place ? 0 : 30) + a.pos.distanceTo(this.pos) - ((b.place < this.place ? 0 : 30) + b.pos.distanceTo(this.pos)));
         const tgt = cands[0] || null;
         lightningStrike(this, tgt);
@@ -1475,28 +1728,32 @@
     }
 
     giveItemBox() {
-      if (!this.auth) return;
-      this.gauge = Math.min(100, this.gauge + 12);
+      if (!this.auth || this.finished) return;
+      this.gauge = Math.min(100, this.gauge + 12 + this.mod('boxGaugeAdd', 0));
+      if (this.passive.boxGaugeAdd) this.passiveUsed();
       stat(this, 'boxes');
       if (this.item || this.rolling > 0) return;
       this.pendingItem = rollItem(this.place, this.ctrl === 'bot');
-      this.rolling = this.isPlayer ? 1.2 : 0.5;
+      this.rolling = this.isPlayer ? 1.2 : BOT_ROLL_TIME;
+      // Include the pickup in this frame's regular state broadcast.
+      if (race.online && this.ctrl === 'bot') race.netT = 0;
       if (this.isPlayer) audio.sfx('pickup');
     }
 
     useItem() {
       const it = this.item;
-      if (!it) return;
+      if (!it || this.finished) return;
       this.item = null;
       stat(this, 'items');
       const ev = { e: 'item', r: this.netId, it, x: this.pos.x, y: this.pos.y, z: this.pos.z, h: this.heading, s: this.speed,
         pid: `${race.online ? PB.net.id : 'L'}-${race.pidSeq++}` };
       if (it === 'missile') {
-        const target = race.racers.filter(r => r !== this && !r.finished && !veiled(r) && r.place < this.place).sort((a, b) => b.place - a.place)[0];
+        const target = race.racers.filter(r => r !== this && !r.finishReported && !veiled(r) && r.place < this.place).sort((a, b) => b.place - a.place)[0];
         ev.tg = target ? target.netId : null;
       }
       applyItem(this, ev);
       this.chargeUlt(6);
+      if (this.def.ult && this.stage !== 4) ev.u = this.ult;
       netEvent(ev);
     }
 
@@ -1549,8 +1806,9 @@
       }
     }
 
-    update(dt, track, canControl) {
-      if (!this.auth) { this.updateRemote(dt, track); return; }
+    update(dt, track, canControl, frameDt = dt) {
+      // Network interpolation follows the full frame even when local movement starts mid-frame.
+      if (!this.auth) { this.updateRemote(frameDt, track); return; }
       const inp = this.input;
       const N = track.N;
       // --- item roulette ---
@@ -1563,7 +1821,11 @@
         }
       }
       // --- control source ---
-      if (this.isPlayer && race.bossMode && !this.finished) {
+      if (this.falling) {
+        // Ignore player and AI actions through the respawn frame. Timers still run below.
+        inp.throttle = inp.brake = inp.steer = 0;
+        inp.drift = false;
+      } else if (this.isPlayer && race.bossMode && !this.finished) {
         bossControl(this, dt, track);
         if (canControl && !race.boss.over) {
           if (hit('ShiftLeft', 'ShiftRight', 'KeyK')) {
@@ -1573,12 +1835,16 @@
         }
       } else if (this.isPlayer && race.autopilot) {
         if (canControl) this.think(dt, track);   // showcase mode: the player's racer drives itself
+      } else if (this.isPlayer && !this.finished && race.paused) {
+        // Online simulation keeps running. Ignore held keys and the touch stick until resume.
+        inp.throttle = inp.brake = inp.steer = 0;
+        inp.drift = false;
       } else if (this.isPlayer && !this.finished) {
         inp.brake = down('KeyS', 'ArrowDown') ? 1 : 0;
         // touch: hold GO to run; holding DRIFT runs too, so one thumb can drift without also holding GO
-        inp.throttle = down('KeyW', 'ArrowUp') || (vin.touch && down('Space')) ? 1 : 0;
+        inp.throttle = down('KeyW', 'ArrowUp', 'TouchDrift') ? 1 : 0;
         inp.steer = vin.steer !== null ? vin.steer : (down('KeyA', 'ArrowLeft') ? 1 : 0) - (down('KeyD', 'ArrowRight') ? 1 : 0);
-        inp.drift = down('Space');
+        inp.drift = down('Space', 'TouchDrift');
         if (canControl) {
           if (hit('ShiftLeft', 'ShiftRight', 'KeyK')) {
             if (!this.activateBooster() && this.stage === 0) bigMsg(`BOOSTER ${Math.floor(this.gauge)}% (ต้องมี ${BOOST_MIN}%)`, true);
@@ -1591,8 +1857,11 @@
       if (!canControl) { inp.steer = 0; inp.drift = false; if (!this.isPlayer) inp.throttle = 0; }
 
       // --- timers ---
-      this.spin = Math.max(0, this.spin - dt);
-      this.shock = Math.max(0, this.shock - dt);
+      const hitDt = dt / this.mod('hitTime');   // Frost's bad effects run out sooner, whatever caused them
+      if (this.passive.hitTime && (this.spin > 0 || this.shock > 0 || this.burn > 0 || this.icy > 0)) this.passiveUsed(0.5);
+      this.passiveT = Math.max(0, this.passiveT - dt);
+      this.spin = Math.max(0, this.spin - hitDt);
+      this.shock = Math.max(0, this.shock - hitDt);
       this.turbo = Math.max(0, this.turbo - dt);
       this.shield = Math.max(0, this.shield - dt);
       this.wallCd = Math.max(0, this.wallCd - dt);
@@ -1609,16 +1878,20 @@
             this.stage++; this.stageTimer = this.stageDur = STAGE_TIME;
             if (this.stage === 3) stat(this, 'maxboost');
             if (this.isPlayer) { audio.sfx('boost' + this.stage); bigMsg(this.stage === 3 ? 'MAX BOOST!!' : 'BOOST Lv.' + this.stage, true); race.shake = 0.3; }
-          } else if (this.stage === 3 && this.boostMax === 3 && !this.freeBoost && this.def.ult && this.ult >= 100) {
+          } else if (this.stage === 3 && this.boostMax === 3 && !this.freeBoost && this.def.ult && this.ult >= 100 && !this.finishReported) {
             this.startUltimate();
           } else { this.stage = 0; if (!this.freeBoost) this.gauge = 0; this.freeBoost = false; }   // the start boost keeps the gauge
         }
       } else if (canControl) {
-        this.gauge = Math.min(100, this.gauge + GAUGE_REGEN * dt);
+        let regen = GAUGE_REGEN * this.mod('gaugeRegen');
+        const draft = this.passive.draftRegen && this.drafting();
+        if (draft) regen *= this.passive.draftRegen;
+        if (this.gauge < 100 && (draft || this.passive.gaugeRegen)) this.passiveUsed(0.3);
+        this.gauge = Math.min(100, this.gauge + regen * dt);
       }
       if (canControl && this.stage < 4) this.chargeUlt(0.6 * dt);
-      this.burn = Math.max(0, this.burn - dt);
-      this.icy = Math.max(0, this.icy - dt);
+      this.burn = Math.max(0, this.burn - hitDt);
+      this.icy = Math.max(0, this.icy - hitDt);
       this.knockT = Math.max(0, this.knockT - dt);
 
       // --- speed ---
@@ -1648,9 +1921,11 @@
       }
       if (this.drifting) {
         if (!inp.drift || this.speed < 18 || this.spin > 0) {
-          if (this.driftTime > 0.9 && this.spin <= 0) {
-            this.chargeUlt(this.driftTime > 2 ? 18 : 10);
-            this.turbo = Math.max(this.turbo, this.driftTime > 2 ? 1.2 : 0.7);
+          const tier = this.driftTier;
+          if (tier && this.spin <= 0) {
+            this.chargeUlt(tier === 2 ? 18 : 10);
+            this.turbo = Math.max(this.turbo, (tier === 2 ? 1.2 : 0.7) + this.mod('driftTurboAdd', 0));
+            if (this.passive.driftTurboAdd || this.passive.driftNeed) this.passiveUsed();
             stat(this, 'drift');
             if (this.isPlayer) audio.sfx('turbo');
           }
@@ -1752,7 +2027,10 @@
       const big = this.airTime > 0.6 && this.spin <= 0 && !this.glided;
       if (big) this.chargeUlt(Math.min(this.airTime, 2) * 8);
       this.glided = false;
-      if (big) { this.turbo = Math.max(this.turbo, 0.5 + Math.min(this.airTime, 1.6) * 0.5); stat(this, 'air'); }
+      if (big) {
+        this.turbo = Math.max(this.turbo, (0.5 + Math.min(this.airTime, 1.6) * 0.5) * this.mod('landTurbo')); stat(this, 'air');
+        if (this.passive.landTurbo) this.passiveUsed();
+      }
       if (near(this)) race.particles.emit(18, { pos: this.pos.clone().add(new V3(0, 0.4, 0)), spread: 7, vel: new V3(0, 3, 0),
         color: 0xffffff, life: 0.5, size: [1.2, 0.3], drag: 3 });
       if (this.isPlayer) {
@@ -1775,7 +2053,7 @@
       this.pos.x += Math.sin(this.moveHeading) * this.speed * dt;
       this.pos.z += Math.cos(this.moveHeading) * this.speed * dt;
       this.model.body.rotation.x += dt * 7;   // tumble
-      if (this.fallT > 1.3) this.respawn(track);
+      if (this.fallT > FALL_DURATION) this.respawn(track);
       this.updateModel(dt, track.samples[this.idx], this.input);
     }
 
@@ -1788,7 +2066,9 @@
       this.pos.copy(s.p);
       this.heading = this.moveHeading = Math.atan2(s.flat.x, s.flat.z);
       this.speed = 0; this.vy = 0;
-      this.air = this.falling = false; this.onRamp = null;
+      this.air = this.falling = false; this.fallT = 0; this.onRamp = null;
+      // Falling skips landed(), so the next jump must not inherit Wind Glide.
+      this.glided = false; this.airTime = 0;
       this.spin = 0; this.respawnT = 1.5; this.lane = 0;
       this.model.body.rotation.x = 0;
       this.progress = (this.lap - 1) * N + this.idx;
@@ -1801,6 +2081,10 @@
       if (this.lap > race.laps && !this.finished) {
         this.finished = true;
         this.finishTime = race.time;
+        // Autopilot keeps driving, but only effects activated before the finish remain.
+        this.item = this.pendingItem = null;
+        this.rolling = this.aiItemTimer = 0;
+        if (race.online) race.netT = 0;
         if (this.isPlayer) onPlayerFinish();
       } else if (this.isPlayer && this.lap >= 2) {
         audio.sfx('lap');
@@ -1858,7 +2142,7 @@
       if (this.stage === 4) col = ULTS[this.def.ult].color;
       else if (this.stage > 0) col = BOOST_COLORS[this.stage];
       else if (this.turbo > 0) col = 0xff8a20;
-      else if (this.drifting) col = this.driftTime > 2 ? 0xff5020 : this.driftTime > 0.9 ? 0xffe040 : 0x80c0ff;
+      else if (this.drifting) col = [0x80c0ff, 0xffe040, 0xff5020][this.driftTier];
       const mega = this.stage === 4 && this.def.ult === 'thruster' ? 2.4 : 1;   // Mega Thruster: much bigger jets
       for (const f of m.flames) {
         const len = power * (0.9 + Math.random() * 0.25) * mega;
@@ -1887,7 +2171,24 @@
       if (m.root.position.distanceTo(camera.position) < 150) this.emitParticles(dt, col);
     }
 
-    // Lv.4 visuals (and Flame Road's fire). Runs for every racer on every browser, so remote players see it too.
+    updateRoadTrail(dt, ult) {
+      if (this.finishReported) return;
+      this.fireAcc += dt;
+      if (this.fireAcc < 0.12) return;
+      this.fireAcc %= 0.12;   // one patch per position even on a long frame
+
+      // An extrapolated board may cross before its final report arrives.
+      // Pause drops at the line without changing the racer's official lap.
+      const report = this.net || this.handoffState;
+      const N = race.track.N;
+      if (report && report.l === race.laps && report.i > N * 0.8 && this.idx < N * 0.2) return;
+
+      const root = this.model.root;
+      root.updateWorldMatrix(true, false);   // localToWorld needs this frame's board pose
+      spawnFire(this, root.localToWorld(new V3(0, 0, -2.8)), ult === 'ice' ? 'ice' : 'fire');
+    }
+
+    // Lv.4 effects run for every racer on every browser.
     ultimateEffects(dt) {
       const m = this.model, ult = this.stage === 4 ? this.def.ult : null;
       // Shadow Veil: fade the whole racer out (less for your own, so you can still steer)
@@ -1926,10 +2227,7 @@
           it.mesh.material.opacity = Math.sin(Math.min(1, t * 1.3) * Math.PI) * u.fade * see;
         }
       }
-      if (ult === 'flame' || ult === 'ice') {   // drop a fire / ice patch behind the board every 0.12s
-        this.fireAcc += dt;
-        while (this.fireAcc > 0.12) { this.fireAcc -= 0.12; spawnFire(this, m.root.localToWorld(new V3(0, 0, -2.8)), ult === 'ice' ? 'ice' : 'fire'); }
-      }
+      if (ult === 'flame' || ult === 'ice') this.updateRoadTrail(dt, ult);
       const close = ult && m.root.position.distanceTo(camera.position) < 150;
       // Wind Glide whirl of leaves round Leaf, with a light green breeze swirling through it
       if (ult === 'glide' || (m.leafWhirl && m.leafWhirl.visible)) {
@@ -2106,7 +2404,7 @@
       if (this.drifting && this.speed > 25) {
         this.sparkAcc = (this.sparkAcc || 0) + 50 * dt;
         const k = Math.floor(this.sparkAcc); this.sparkAcc -= k;
-        const col = this.driftTime > 2 ? 0xff6030 : this.driftTime > 0.9 ? 0xffe040 : 0x80d0ff;
+        const col = [0x80d0ff, 0xffe040, 0xff6030][this.driftTier];
         const side = new V3(Math.cos(this.heading), 0, -Math.sin(this.heading)).multiplyScalar(-this.driftDir);
         for (let i = 0; i < k; i++) {
           const p = m.root.localToWorld(new V3(-this.driftDir * 0.7, 0.3, -1.4));
@@ -2157,7 +2455,7 @@
       r.turbo = 1.8; if (r.isPlayer) audio.sfx('turbo');
     } else if (ev.it === 'emp') {
       // every other racer gets a countdown over their head; the bolt lands when it runs out (see updateEmp)
-      race.racers.forEach(q => { if (q !== r && !q.finished) armEmp(q); });
+      race.racers.forEach(q => { if (q !== r && !q.finishReported) armEmp(q); });
       race.flash = Math.max(race.flash, 0.15);
       audio.sfx('zap');
       bigMsg(r.isPlayer ? `⚡ EMP! ทุกคนโดนใน ${EMP_DELAY} วิ` : `⚡ ${r.name} ใช้ EMP! อีก ${EMP_DELAY} วิ`, true);
@@ -2167,15 +2465,22 @@
   function netEvent(ev) { if (race.online) PB.net.send(Object.assign({ t: 'event' }, ev)); }
 
   // Name label floating above remote players
-  function makeNameTag(name) {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  // look: what the player's mastery shows (R.masteryLook): a gold frame, and a title under the name
+  function makeNameTag(name, look) {
+    const title = look && look.title, H = title ? 96 : 64;
+    const c = document.createElement('canvas'); c.width = 256; c.height = H;
     const x = c.getContext('2d');
     x.font = '600 34px Kanit, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
     const w = Math.min(250, x.measureText(name).width + 30);
     x.fillStyle = 'rgba(10,8,40,0.7)'; x.beginPath(); x.roundRect ? x.roundRect(128 - w / 2, 8, w, 48, 22) : x.rect(128 - w / 2, 8, w, 48); x.fill();
+    if (look && look.frame) { x.strokeStyle = '#ffd23a'; x.lineWidth = 4; x.stroke(); }
     x.fillStyle = '#ffd23a'; x.fillText(name, 128, 33);
+    if (title) {
+      x.font = '600 22px Kanit, sans-serif'; x.lineWidth = 5; x.strokeStyle = 'rgba(10,8,40,0.85)'; x.lineJoin = 'round';
+      x.strokeText(title, 128, 76, 250); x.fillStyle = '#ffffff'; x.fillText(title, 128, 76, 250);
+    }
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false }));
-    s.scale.set(4, 1, 1); s.position.y = 4.4;
+    s.scale.set(4, H / 64, 1); s.position.y = 4.4 + (H - 64) / 128;
     return s;
   }
 
@@ -2293,7 +2598,7 @@
   function updateEmp(dt) {
     for (const q of race.racers) {
       const e = q.emp; if (!e) continue;
-      if (q.finished) { clearEmp(q); continue; }
+      if (q.finishReported) { clearEmp(q); continue; }
       e.t -= dt;
       const n = Math.max(1, Math.ceil(e.t));
       if (n !== e.shown) { e.shown = n; drawEmpTag(e, n); if (q.isPlayer) audio.sfx(n <= 3 ? 'count' : 'tick'); }
@@ -2592,7 +2897,11 @@
     if (p.dead) return;
     p.dead = true;
     explode(p.pos.clone(), absorbed ? 5 : p.type === 'bomb' ? 9 : 4, absorbed ? 0xff5020 : undefined);
-    if (p.type === 'bomb' && !absorbed) race.racers.forEach(r => { if (r !== p.owner && r.pos.distanceTo(p.pos) < 9) r.takeHit('spin'); });   // the thrower is spared
+    if (p.type === 'bomb' && !absorbed) {
+      for (const r of race.racers) {
+        if (r !== p.owner && !r.finishReported && r.pos.distanceTo(p.pos) < 9) r.takeHit('spin');
+      }
+    }
   }
 
   function explode(pos, radius, color) {
@@ -2628,6 +2937,7 @@
       b.mesh.position.y = b.baseY + Math.sin(race.time * 3 + b.phase) * 0.35;
       b.mesh.scale.setScalar(Math.min(1, b.mesh.scale.x + dt * 3));
       for (const r of race.racers) {
+        if (r.falling || r.finishReported) continue;
         if (Math.abs(r.pos.x - b.mesh.position.x) < 2.8 && Math.abs(r.pos.z - b.mesh.position.z) < 2.8) {
           b.active = false; b.mesh.visible = false; b.timer = 2.5;
           r.giveItemBox();
@@ -2643,7 +2953,7 @@
     // boost pads
     for (const p of track.pads) {
       for (const r of race.racers) {
-        if (!r.auth) continue;
+        if (!r.auth || r.falling) continue;
         const d = (r.idx - p.idx + N) % N;   // samples are 2.5 apart: the 12-long pad spans about +-2.4 samples
         if ((d <= 2 || d >= N - 2) && Math.abs(track.lateral(r.pos, r.idx) - p.lat) < p.half + 0.4 && r.spin <= 0) {
           r.padBoost();
@@ -2653,12 +2963,13 @@
     }
     // projectiles
     for (const p of race.projectiles) {
+      if (p.dead) continue;   // A peer already reported the impact before this frame.
       p.age += dt; p.life -= dt;
       p.idx = track.nearest(p.pos, p.idx);
       const s = track.samples[(p.idx + 8) % N];
       let aim;
-      if (p.target && veiled(p.target)) p.target = null;   // lock lost: fly on down the track
-      if (p.type === 'missile' && p.target && !p.target.finished && p.target.pos.distanceTo(p.pos) < 45) aim = p.target.pos;
+      if (p.target && (p.target.finishReported || veiled(p.target))) p.target = null;   // fly on down the track
+      if (p.type === 'missile' && p.target && p.target.pos.distanceTo(p.pos) < 45) aim = p.target.pos;
       else {
         const lat = p.type === 'missile' && p.target ? clamp(track.lateral(p.target.pos, p.target.idx), -track.W, track.W) : p.lat;
         aim = s.p.clone().addScaledVector(s.n, lat);
@@ -2689,7 +3000,7 @@
         }
       }
       for (const r of race.racers) {
-        if (!r.auth || r === p.owner) continue;   // your own shots never hit you
+        if (!r.auth || r === p.owner || r.finishReported) continue;
         if (r.pos.distanceTo(p.pos) < (p.type === 'missile' ? 3 : 4.2)) {
           if (p.type === 'missile') r.takeHit('spin');
           detonate(p);
@@ -2705,6 +3016,7 @@
     // Flame/Ice Road patches: flicker, then shrink away; affect grounded racers (not the owner) that this browser simulates
     for (const f of race.fires) {
       f.life -= dt;
+      if (f.life <= 0) { f.dead = true; race.scene.remove(f.mesh); continue; }
       const ice = f.kind === 'ice';
       f.mesh.scale.setScalar(Math.min(1, f.life / 0.5) * (ice ? 1 : 0.9 + Math.sin(race.time * 20 + f.pos.x) * 0.1));
       if (ice && f.mesh.position.distanceTo(camera.position) < 120 && Math.random() < 0.3) {
@@ -2714,18 +3026,17 @@
           life: 0.5, size: [1.6, 0.3], drag: 1, jitter: 4 });
       }
       for (const r of race.racers) {
-        if (!r.auth || r === f.owner || r.air) continue;
+        if (!r.auth || r === f.owner || r.air || r.finishReported) continue;
         const dx = r.pos.x - f.pos.x, dz = r.pos.z - f.pos.z;
         if (dx * dx + dz * dz < 3.2 * 3.2 && Math.abs(r.pos.y - f.pos.y) < 2) { if (ice) r.applyIce(); else r.applyBurn(); }
       }
-      if (f.life <= 0) { f.dead = true; race.scene.remove(f.mesh); }
     }
     race.fires = race.fires.filter(f => !f.dead);
     // Storm Wind shoves everyone close by; Mega Thruster knocks aside whoever it touches
     for (const o of race.racers) {
-      if (o.stage !== 4 || (o.def.ult !== 'storm' && o.def.ult !== 'thruster')) continue;
+      if (o.stage !== 4 || o.finishReported || (o.def.ult !== 'storm' && o.def.ult !== 'thruster')) continue;
       for (const r of race.racers) {
-        if (r === o || !r.auth) continue;
+        if (r === o || !r.auth || r.finishReported) continue;
         const d = r.pos.distanceTo(o.pos);
         if (o.def.ult === 'storm' && d < 12) r.knock(o, 2.2);
         else if (o.def.ult === 'thruster' && d < 3.6) r.knock(o, 5);
@@ -2740,6 +3051,7 @@
     race.bolts = race.bolts.filter(b => !b.dead);
     // mines
     for (const m of race.mines) {
+      if (m.dead) continue;   // A projectile or a remote detonation can precede cleanup.
       m.immune -= dt; m.life -= dt; m.t += dt;
       m.mesh.rotation.y += dt;
       // warning blink: beacon flashes, crate glows red and the ring pulses out, about twice a second
@@ -2748,7 +3060,7 @@
       m.crateMat.emissiveIntensity = on ? 0.55 : 0;
       m.ring.scale.setScalar(1 + f * 0.5); m.ring.material.opacity = 0.8 * (1 - f);
       for (const r of race.racers) {
-        if (!r.auth || (r === m.owner && m.immune > 0) || veiled(r)) continue;
+        if (!r.auth || r.finished || (r === m.owner && m.immune > 0) || veiled(r)) continue;
         if (r.pos.distanceTo(m.pos) < MINE_HIT) {
           r.takeHit('spin'); m.dead = true; explode(m.pos.clone(), 6, 0xff5020);
           netEvent({ e: 'mine', pid: m.id });
@@ -2774,6 +3086,7 @@
     const rs = race.racers;
     for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
       const a = rs[i], b = rs[j];
+      if (a.finishReported || b.finishReported) continue;
       const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d2 = dx * dx + dz * dz;
       if (d2 < 2.6 * 2.6 && d2 > 0.0001 && Math.abs(a.pos.y - b.pos.y) < 2) {
         const d = Math.sqrt(d2), push = (2.6 - d) / 2;
@@ -2800,7 +3113,7 @@
     const scene = new THREE.Scene();
     const tdef = opts.boss ? PB.BOSS_TRACK : PB.TRACKS[opts.tutorial ? 0 : state.trackIdx];   // the tutorial always runs on Coral Cove
     const track = PB.buildTrack(tdef, scene);
-    race = { scene, track, racers: [], boxes: [], projectiles: [], mines: [], effects: [], fires: [], bolts: [], time: 0, phase: 'countdown', cd: 4.2, stats: {},
+    race = { scene, track, racers: [], boxes: [], projectiles: [], mines: [], effects: [], fires: [], bolts: [], time: 0, phase: 'countdown', cd: GRID_CD, stats: {},
       shake: 0, flash: 0, paused: false, standingsT: 0, finishT: 0, camPos: null, camLook: null,
       online: !!grid && PB.net.connected(), pidSeq: 0, netT: 0, start: { state: 'wait' }, laps: opts.boss ? 1 : opts.tutorial ? 999 : LAPS, bossMode: !!opts.boss, tutorial: !!opts.tutorial };
     document.body.classList.toggle('boss-mode', !!opts.boss);
@@ -2830,9 +3143,11 @@
       // stat tuning: offline our own racer uses the saved tuning; online every racer uses the server's verdict
       // (g.tune: checked against the rules, always null in Ranked), so a tuning the server refused never races
       const stats = race.online ? (g.tune || ch.stats) : mine ? tunedStats(ch) : ch.stats;
-      const def = Object.assign({}, PB.shop.dress(ch, g.skin), { stats: Object.assign({}, stats) });
+      // our own mastery comes from our save; other players' level and choice come from the server
+      const ml = mine ? PB.pass.mastery(ch.id).level : g.ml || 0, mf = mine ? flameOn(ch.id) : !!g.mf;
+      const def = Object.assign({}, dressAs(ch, g.skin, ml, mf), { stats: Object.assign({}, stats) });
       const r = new Racer(def, mine, track, idx, lat, scene, state.diff,
-        { ctrl: mine ? 'local' : g.bot ? 'bot' : 'remote', netId: g.id, name: (g.tier ? g.tier + ' ' : '') + (g.name || def.name) });
+        { ctrl: mine ? 'local' : g.bot ? 'bot' : 'remote', netId: g.id, look: RULES.masteryLook(ch.id, ml), name: (g.tier ? g.tier + ' ' : '') + (g.name || def.name) });
       r.lap = 0;
       race.racers.push(r);
     });
@@ -2878,6 +3193,7 @@
     document.body.classList.remove('boss-mode');
     audio.stopEngine();
     race.lines.dispose();
+    for (const r of race.racers) clearEmp(r);
     race.scene.remove(camera);
     race.scene.traverse(o => { if (o.geometry && o.geometry !== boxGeo) o.geometry.dispose(); });
     post.u.uSpeed.value = 0; post.u.uFast.value = 0; post.u.uChroma.value = 0; post.u.uTintAmt.value = 0;
@@ -2888,7 +3204,10 @@
   // online races can't freeze: the menu just overlays while the race keeps running
   function togglePause(force) {
     if (!race || race.phase === 'done') return;
-    race.paused = force == null ? !race.paused : force;
+    const next = force == null ? !race.paused : force;
+    // Discard taps queued since the last paused frame. Held controls still apply on resume.
+    if (race.paused && !next) pressed.clear();
+    race.paused = next;
     $('scr-pause').classList.toggle('show', race.paused);
     $('btn-restart').classList.toggle('hidden', race.online);
     if (audio.ctx && !race.online) race.paused ? audio.ctx.suspend() : audio.ctx.resume();
@@ -2920,8 +3239,8 @@
     if (!PB.shop.signedIn) {
       // guest: coins and Pass XP are kept in this browser
       const coins = PB.shop.guestReward(p.place, state.diff, online);
-      const ps = PB.pass.guestRecordRace({ place: p.place, online, stats: race.stats });
-      renderReward({ coins, xp: ps.xp, passCoins: ps.coins, completed: ps.completed, tierBefore: ps.tierBefore, tierAfter: ps.tierAfter });
+      const ps = PB.pass.guestRecordRace({ place: p.place, online, stats: race.stats, char: p.def.id });
+      renderReward({ coins, xp: ps.xp, passCoins: ps.coins, completed: ps.completed, tierBefore: ps.tierBefore, tierAfter: ps.tierAfter, mastery: ps.mastery });
     } else if (online) {
       // signed in online: the server pays out once it has watched this player finish (net 'reward' / 'flagged')
       if (race.reward || race.flagged) renderReward(race.reward);
@@ -2934,7 +3253,7 @@
       // signed in against bots: the server pays out (it limits how fast and how much, see economy.js)
       $('res-coins').innerHTML = '<span>กำลังบันทึกรางวัล...</span>';
       const r = race;
-      PB.econ.soloRace({ place: p.place, diff: state.diff, stats: race.stats })
+      PB.econ.soloRace({ place: p.place, diff: state.diff, stats: race.stats, char: p.def.id })
         .then(rw => { if (race === r) renderReward(rw); })
         .catch(e => {
           if (race !== r) return;
@@ -2957,8 +3276,20 @@
     $('res-coins').innerHTML = `ได้รับ <b>🪙 +${(rw.coins + (rw.passCoins || 0)).toLocaleString()}</b>` + (rw.xp ? ` <b class="xp">+${rw.xp} XP</b>` : '') +
       ` <span>รวม 🪙 ${PB.shop.coins.toLocaleString()}</span>` + (rw.capped ? ' <span>(ถึงเพดานเหรียญจากการแข่งของวันนี้แล้ว)</span>' : '');
     $('res-pass').innerHTML = (rw.tierAfter > rw.tierBefore ? `<div class="tier-up">🎟️ Season Pass ขึ้น TIER ${rw.tierAfter}!${PB.pass.pending() ? ' ไปรับรางวัลได้เลย' : ''}</div>` : '') +
-      (rw.completed || []).map(t => `<div>✅ ภารกิจสำเร็จ: ${t}</div>`).join('');
+      (rw.completed || []).map(t => `<div>✅ ภารกิจสำเร็จ: ${t}</div>`).join('') + masteryResult(rw.mastery);
     updatePassBadge();
+  }
+  // the character's mastery after a race: XP earned, how far to the next level, and what a new level unlocked
+  function masteryResult(m) {
+    const c = m && PB.CHARACTERS.find(x => x.id === m.char);
+    if (!c) return '';
+    const now = PB.pass.mastery(m.char);
+    if (m.after > m.before) {
+      const got = [];
+      for (let l = m.before + 1; l <= m.after; l++) got.push(masteryRewardText(m.char, l));
+      return `<div class="tier-up">🎖️ ความชำนาญ ${c.name} ขึ้น Lv.${m.after}! ปลดล็อก ${got.join(' + ')}</div>`;
+    }
+    return now.need ? `<div>🎖️ ความชำนาญ ${c.name} +${m.xp} • Lv.${now.level} (${now.into.toLocaleString()}/${now.need.toLocaleString()})</div>` : '';
   }
   // online the table keeps filling in as other players cross the line
   function renderResults() {
@@ -3445,6 +3776,9 @@
         if (art.complete && art.naturalWidth) play(); else art.addEventListener('load', play, { once: true });
       }
     }
+    // passive: its name, lit while it is doing something
+    setText('hud-passive', p.passive.name ? `${p.passive.icon} ${p.passive.name}` : '');
+    $('hud-passive').classList.toggle('on', p.passiveT > 0);
     // ultimate meter (only for characters that have a Lv.4)
     const ult = p.def.ult && ULTS[p.def.ult];
     panel.classList.toggle('has-ult', !!ult);
@@ -3620,24 +3954,30 @@
     if (race.paused && !race.online) { pressed.clear(); renderScene(race.scene); return; }
     if (race.paused) pressed.clear();   // online: the race runs on behind the menu, but ignore race keys
 
+    let raceDt = dt;
     race.time += race.phase === 'countdown' ? 0 : dt;
     // countdown
     if (race.phase === 'countdown') {
-      const before = Math.ceil(race.cd - 1);
+      const before = Math.ceil(race.cd - GO_AT - START_EPS);
       race.cd -= dt;
-      const now2 = Math.ceil(race.cd - 1);
+      const untilGo = race.cd - GO_AT;
+      const now2 = Math.ceil(untilGo - START_EPS);
+      const go = untilGo <= START_EPS;
       if (now2 !== before && now2 >= 1 && now2 <= 3) { bigMsg(String(now2), true); audio.sfx('count'); }
       // reminder under the count (not in a false start, which has its own message)
       $('start-tip').classList.toggle('hidden', race.start.state === 'early');
       // start lights: one more red per count, all green on GO
       const reds = now2 <= 3 ? 4 - Math.max(now2, 1) : 0;
-      race.track.startLights.forEach((l, k) => l.material.color.setHex(race.cd <= 1 ? 0x30ff50 : k < reds && k < 3 ? 0xff2a2a : 0x2a0808));
+      race.track.startLights.forEach((l, k) => l.material.color.setHex(go ? 0x30ff50 : k < reds && k < 3 ? 0xff2a2a : 0x2a0808));
       // perfect start: press GO right as "GO!" shows (a press earlier in the countdown is a false start)
-      if (gasHit() && race.start.state === 'wait') {
-        race.start.state = race.cd > 1 + START_EARLY ? 'early' : 'hit';
+      if (gasHit() && race.start.state === 'wait' && untilGo >= -START_LATE - START_EPS) {
+        race.start.state = untilGo > START_EARLY + START_EPS ? 'early' : 'hit';
         if (race.start.state === 'early') bigMsg('เร็วไป!', true);
       }
-      if (race.cd <= 1) {
+      if (go) {
+        // Only the part of this frame after GO counts toward race time and movement.
+        raceDt = untilGo < -START_EPS ? Math.min(dt, -untilGo) : 0;
+        race.time = raceDt;
         race.phase = 'race';
         $('start-tip').classList.add('hidden');
         bigMsg('GO!', true); audio.sfx('go');
@@ -3645,15 +3985,15 @@
         // bots get a perfect start now and then (more often on harder difficulties)
         for (const r of race.racers) if (r.ctrl === 'bot' && r.auth && Math.random() < 0.15 + state.diff * 0.1) r.startBoost();
       }
-    } else if (race.start.state === 'wait' && race.time <= START_LATE) {
+    } else if (race.start.state === 'wait' && race.time <= START_LATE + START_EPS) {
       if (gasHit()) { race.start.state = 'done'; race.player.startBoost(); }
     }
     const canControl = race.phase !== 'countdown';
 
-    for (const r of race.racers) r.update(dt, race.track, canControl);
+    for (const r of race.racers) r.update(raceDt, race.track, canControl, dt);
     sortedRacers().forEach((r, i) => { r.place = i + 1; });
-    if (race.bossMode) updateBoss(dt);
-    if (race.tutorial) updateTutorial(dt);
+    if (race.bossMode) updateBoss(raceDt);
+    if (race.tutorial) updateTutorial(raceDt);
     updateWorldObjects(dt);
     race.particles.update(dt);
 

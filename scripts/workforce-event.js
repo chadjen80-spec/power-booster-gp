@@ -23,7 +23,7 @@ const USAGE = `usage: node scripts/workforce-event.js <season-start|skin-release
   season-start       --season N --name "NAME" [--dates "..."] [--price "149 บาท"] [--art "..."]
   skin-release       --char ${wf.CHAR_IDS.join('|')} --skin "NAME" [--how "ในร้านค้าในเกม"] [--art "..."]
   ranked-weekly      [--week 2026-W48] [--site URL]
-  ranked-season-end  [--site URL] [--art "..."]`;
+  ranked-season-end  --season N [--site URL] [--art "..."]`;
 
 function parseArgs(argv) {
   const out = { _: [] };
@@ -47,9 +47,9 @@ function isoWeek(d = new Date(Date.now() + 7 * 3600000)) {
   return `${t.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
 
-async function leaderboard(site) {
+async function leaderboard(site, season) {
   const base = (site || process.env.PUBLIC_URL || 'https://power-booster-gp.onrender.com').replace(/\/+$/, '');
-  const r = await fetch(`${base}/api/ranked/leaderboard`, { signal: AbortSignal.timeout(60000) });   // Render free plan may be asleep
+  const r = await fetch(`${base}/api/ranked/leaderboard${season ? '?season=' + encodeURIComponent(season) : ''}`, { signal: AbortSignal.timeout(60000) });   // Render free plan may be asleep
   if (!r.ok) throw new Error(`leaderboard ${r.status} from ${base}`);
   return r.json();
 }
@@ -67,7 +67,7 @@ async function main() {
     event = 'skin_release';
     data = { char: args.char, skin: args.skin, how: args.how, art: args.art };
   } else if (cmd === 'ranked-weekly' || cmd === 'ranked-season-end') {
-    const lb = await leaderboard(args.site);
+    const lb = await leaderboard(args.site, args.season);
     event = cmd === 'ranked-weekly' ? 'ranked_weekly' : 'ranked_season_end';
     data = { season: lb.season, top: lb.top, week: args.week || isoWeek(), art: args.art };
     console.log(`leaderboard: season ${lb.season}, ${lb.top.length} ranked players`);

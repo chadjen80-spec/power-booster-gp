@@ -18,6 +18,7 @@
       const prod = PB.PRODUCTS[id];
       if (prod && PB.toast) PB.toast(`🎁 ได้รับ ${prod.name}: ${prod.label}`);
     }
+    if (save.ended && econ.onEnded) econ.onEnded(save.ended);   // a new season began: what the last one paid out
     changed();
   }
   econ.apply = apply;
@@ -31,7 +32,7 @@
   // a guest who signs in brings their browser progress into the account once (the server caps how much)
   function guestProgress() {
     const s = PB.shop.guestSave(), p = PB.pass.guestSave();
-    return s.coins !== PB.RULES.START_COINS || s.owned.length > 0 || p.xp > 0;
+    return s.coins !== PB.RULES.START_COINS || s.owned.length > 0 || p.xp > 0 || Object.keys(p.mastery).length > 0;
   }
   econ.refresh = async () => {
     if (!acc.user) return null;
@@ -46,7 +47,7 @@
   };
 
   // a race against bots, or a Boss Stage run, finished signed in: the server pays out (rate-limited, capped per day)
-  econ.soloRace = async ({ place, diff, stats, boss }) => (await econ.post('/api/race/solo', { place, diff, stats, boss: !!boss })).reward;
+  econ.soloRace = async ({ place, diff, stats, char, boss }) => (await econ.post('/api/race/solo', { place, diff, stats, char, boss: !!boss })).reward;
 
   // the multiplayer server learns who is playing whenever the socket opens or the player signs in or out
   PB.net.hello = async () => ({ t: 'hello', token: acc.enabled && acc.user ? await acc.token() : null });

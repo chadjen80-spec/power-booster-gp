@@ -46,11 +46,11 @@
     prof.current = p || (prof.onServer ? null : local.get());
     changed();
   }
-  // save a profile ({ name, gender, country, char }); throws Error(message) when the server refuses it
+  // save a profile ({ name, country, char }); throws Error(message) when the server refuses it
   prof.save = async p => {
     const name = R.cleanProfileName(p.name);
     if (!name) throw new Error('ชื่อต้องยาว 2-14 ตัวอักษร');
-    const clean = { name, gender: p.gender, country: R.country(p.country) || 'OTHER', char: p.char || null };
+    const clean = { name, country: R.country(p.country) || 'OTHER', char: p.char || null };
     local.set(clean);
     if (acc.user && prof.onServer) clean.tutorialRewarded = !!(await acc.api('/api/profile', { method: 'POST', body: JSON.stringify(clean) })).profile.tutorialRewarded;
     prof.current = clean;

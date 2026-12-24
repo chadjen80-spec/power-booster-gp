@@ -36,9 +36,9 @@ test('Gems buy only gem skins', () => {
 });
 
 test('Season Pass rewards are coins or skins', () => {
-  for (let t = 1; t <= R.TIERS; t++) {
+  for (const s of R.SEASONS) for (let t = 1; t <= R.TIERS; t++) {
     for (const premium of [false, true]) {
-      const rw = R.tierReward(t, premium);
+      const rw = R.tierReward(t, premium, s.id);
       if (!rw) continue;
       assert.deepStrictEqual(subset(rw, new Set(['coins', 'skin'])), [], `tier ${t} ${premium ? 'premium' : 'free'}`);
       if (rw.skin) assert.ok(R.skin(rw.skin), `tier ${t}: unknown skin ${rw.skin}`);

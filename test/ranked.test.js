@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const ranked = require('../ranked');
+const R = require('../js/rules');
 
 test('RP for first and last place, 2 to 8 real players', () => {
   const want = { 2: [27, -13], 3: [30, -15], 4: [33, -16], 5: [36, -18], 6: [39, -19], 7: [42, -21], 8: [45, -22] };
@@ -23,8 +24,10 @@ test('six tiers, in order', () => {
   assert.strictEqual(ranked.tierOf(2600).id, 'champion');
 });
 
-test('season 1 ends 31 Dec 2026, 23:59:59 Thailand time, with the Season Pass', () => {
-  assert.strictEqual(ranked.SEASON_END, require('../js/rules').SEASON.end);
+test('season 2 follows season 1 with no gap in the Ranked queue; it closes after the last season', () => {
+  const last = R.SEASONS[R.SEASONS.length - 1];
   assert.strictEqual(ranked.seasonOver(Date.UTC(2026, 11, 31, 16, 59, 59)), false);
-  assert.strictEqual(ranked.seasonOver(Date.UTC(2026, 11, 31, 17, 0, 0)), true);
+  assert.strictEqual(ranked.seasonOver(Date.UTC(2026, 11, 31, 17, 0, 0)), false);
+  assert.strictEqual(ranked.seasonOver(last.end), false);
+  assert.strictEqual(ranked.seasonOver(last.end + 1000), true);
 });

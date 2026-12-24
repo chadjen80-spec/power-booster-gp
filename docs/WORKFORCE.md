@@ -51,7 +51,7 @@ WORKFORCE_PROJECT_ID=<id ที่ได้จาก workforce-create-project.py
 node scripts/workforce-event.js season-start --season 2 --name "OCEAN STORM" --dates "1 ม.ค. – 31 มี.ค. 2570"
 node scripts/workforce-event.js skin-release --char blaze --skin "Inferno Rider" --how "ใน Season Pass พรีเมียม"
 node scripts/workforce-event.js ranked-weekly
-node scripts/workforce-event.js ranked-season-end
+node scripts/workforce-event.js ranked-season-end --season 1
 ```
 
 - เติม `--dry-run` ต่อท้ายเพื่อดูงานที่จะส่งโดยยังไม่ส่งจริง

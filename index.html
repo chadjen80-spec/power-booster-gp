@@ -120,11 +120,22 @@
     <div class="char-info">
       <div id="char-name" class="char-name"></div>
       <div id="char-title" class="char-title"></div>
+      <div class="mst-row">
+        <button class="mst-open" id="mst-open" aria-expanded="false" aria-controls="mst-panel">🎖️ ความชำนาญ <b id="mst-level">Lv.1</b>
+          <span class="bar"><i id="mst-bar"></i></span><small id="mst-text"></small> <u>รางวัล</u></button>
+        <button class="tn wide hidden" id="mst-flame"></button>
+      </div>
+      <div id="char-passive" class="char-ult"></div>
       <div id="char-ult" class="char-ult"></div>
       <div class="stat" data-stat="speed"><span>ความเร็ว</span><button class="tn" data-d="-1">−</button><div class="bar"><i id="st-speed"></i></div><button class="tn" data-d="1">+</button></div>
       <div class="stat" data-stat="accel"><span>อัตราเร่ง</span><button class="tn" data-d="-1">−</button><div class="bar"><i id="st-accel"></i></div><button class="tn" data-d="1">+</button></div>
       <div class="stat" data-stat="handling"><span>การควบคุม</span><button class="tn" data-d="-1">−</button><div class="bar"><i id="st-handling"></i></div><button class="tn" data-d="1">+</button></div>
       <div class="tune-row"><span id="tune-left"></span><button class="tn wide" id="btn-tune-reset">ค่าเดิม</button></div>
+    </div>
+    <div id="mst-panel" class="mst-panel hidden">
+      <div class="shop-head"><h3>รางวัลความชำนาญ</h3><button class="tn wide" id="mst-close">ปิด</button></div>
+      <small>แข่งจบด้วยตัวละครนี้เพื่อเก็บ XP ยิ่งได้อันดับดียิ่งได้มาก • เป็นของแต่ง ไม่เพิ่มค่าสถานะ และไม่หายเมื่อเปลี่ยนซีซัน</small>
+      <ul id="mst-list"></ul>
     </div>
     <div class="row">
       <button class="btn ghost" data-go="title">◀ กลับ</button>
@@ -165,6 +176,7 @@
       <div class="ps-xp"><div class="bar"><i id="ps-xpbar"></i></div><div id="ps-xptext" class="ps-xptext"></div></div>
       <div id="ps-days" class="ps-days"></div>
     </div>
+    <div id="ps-next" class="ps-next hidden"></div>
     <div class="ps-sec"><h3>ภารกิจรายวัน</h3><small id="ms-reset"></small></div>
     <ul id="ms-list" class="ms-list"></ul>
     <div class="ps-sec"><h3>รางวัล</h3><button class="btn gold small" id="ps-claim">รับรางวัลทั้งหมด</button></div>
@@ -345,15 +357,12 @@
   </div>
 </section>
 
-<!-- ===== New player: pick male/female and a racer, name them, choose a country, then the tutorial (js/game.js) ===== -->
+<!-- ===== New player: pick a racer, name them, choose a country, then the tutorial (js/game.js) ===== -->
 <section id="scr-onboard" class="screen dim">
   <div class="panel center-panel wide onboard-panel">
     <div id="ob-step1">
       <h2>สร้างตัวละครของคุณ <small class="ob-step">1/2</small></h2>
-      <div class="ob-gender">
-        <button class="btn big alt" data-gender="m">👦 ชาย</button>
-        <button class="btn big" data-gender="f">👧 หญิง</button>
-      </div>
+      <div class="ob-hint">เลือกตัวละครที่ชอบ (เปลี่ยนตัวได้ทุกเมื่อตอนเลือกตัวละครก่อนแข่ง)</div>
       <div id="ob-chars" class="ob-chars"></div>
       <div class="row"><button class="btn" id="ob-next" disabled>ต่อไป ▶</button></div>
     </div>
@@ -446,6 +455,7 @@
       </div>
       <div class="boost-bar"><i id="hud-gauge"></i></div>
       <div class="ult-row" id="ult-row"><span id="hud-ult-name">★</span><div class="ult-bar"><i id="hud-ult"></i></div></div>
+      <div class="hud-passive" id="hud-passive"></div>
       <div class="boost-state" id="hud-boost-state">ชาร์จพลัง...</div>
       <div class="boost-count" id="hud-boost-count"></div>
     </div>

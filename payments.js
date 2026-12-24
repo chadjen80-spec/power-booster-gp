@@ -3,6 +3,7 @@
 // Off until the Stripe keys and the Supabase keys (supabase.js) are set (see docs/PAYMENTS.md).
 const Stripe = require('stripe');
 const sb = require('./supabase');
+const R = require('./js/rules');
 
 const env = process.env;
 const enabled = !!(sb.enabled && env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
@@ -13,6 +14,7 @@ const stripe = enabled ? Stripe(env.STRIPE_SECRET_KEY) : null;
 const PRODUCTS = {
   starter: { name: 'Starter Pack — Power Booster GP', amount: 3500, currency: 'thb', once: true },
   pass_s1: { name: 'Season Pass พรีเมียม ซีซัน 1 — Power Booster GP', amount: 14900, currency: 'thb', once: true },
+  pass_s2: { name: 'Season Pass พรีเมียม ซีซัน 2 — Power Booster GP', amount: 14900, currency: 'thb', once: true },
   // 💎 Gems top-up packs: bigger packs give more gems per baht; each pack's first top-up on an account gives double
   gems_60: { name: '💎 60 Gems — Power Booster GP', amount: 3500, currency: 'thb', gems: 60 },
   gems_180: { name: '💎 180 Gems — Power Booster GP', amount: 9900, currency: 'thb', gems: 180 },
@@ -152,6 +154,8 @@ async function route(req, res, url) {
     try { body = JSON.parse(await readBody(req) || '{}'); } catch (e) { /* treated as no product */ }
     const p = PRODUCTS[body.product];
     if (!p) return json(res, 400, { error: 'unknown product' });
+    // only the running season's Pass is on sale
+    if (/^pass_s/.test(body.product) && body.product !== R.premiumProduct(R.SEASON.id)) return json(res, 410, { error: 'season not running' });
     if (p.once && (await purchasesOf(user.id)).some(x => x.product === body.product)) return json(res, 409, { error: 'already bought' });
     const base = origin(req);
     // payment methods (card, PromptPay, ...) come from the Stripe dashboard settings

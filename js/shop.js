@@ -11,6 +11,7 @@
   PB.PRODUCTS = {
     starter: { name: 'Starter Pack', label: 'สกิน เอซ + 🪙 1,000' },
     pass_s1: { name: 'Season Pass พรีเมียม', label: 'ปลดล็อกรางวัลพรีเมียมแล้ว ไปกดรับได้ที่หน้า Pass' },
+    pass_s2: { name: 'Season Pass พรีเมียม ซีซัน 2', label: 'ปลดล็อกรางวัลพรีเมียมแล้ว ไปกดรับได้ที่หน้า Pass' },
   };
 
   // the guest save in this browser

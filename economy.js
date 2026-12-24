@@ -7,7 +7,7 @@ const R = require('./js/rules');
 const { json, userFrom, readBody } = require('./payments');
 
 // a guest's progress may be brought into an account once, up to these amounts (a browser save can't be trusted further)
-const IMPORT_MAX_COINS = 3000, IMPORT_MAX_XP = 3000;
+const IMPORT_MAX_COINS = 3000, IMPORT_MAX_XP = 3000, IMPORT_MAX_MASTERY = 600;   // mastery: up to level 4 per character
 // races against bots happen in the browser, so the server can only rate-limit them
 const SOLO_MIN_GAP_MS = 40000;          // no 3-lap race (or boss run) is shorter than this
 const SOLO_DAY_COINS = 2000;            // coins from solo races per day (Thailand day)
@@ -40,17 +40,22 @@ async function extrasOf(userId) {
 
 // the working copy handed to a change: plain values, cleaned up
 function stateOf(row, extras) {
-  const pass = R.passClean(row.pass);
-  pass.premium = extras.purchases.some(p => p.product === R.PREMIUM_PRODUCT);
+  const has = season => extras.purchases.some(p => p.product === R.premiumProduct(season));
+  const old = row.pass || {}, ended = R.passEnded(old, has(old.season));   // a new season began since the last visit
+  const pass = R.passClean(old);
+  if (ended) pass.last.prem = ended.premium;
+  pass.premium = has(pass.season);
   const s = { coins: Math.max(0, row.coins | 0), owned: (row.owned || []).filter(id => R.skin(id)), skin: row.skin || 'default',
     pass, granted: (row.granted || []).map(Number), daily: row.daily && row.daily.day === today() ? row.daily : { day: today() },
-    imported: !!row.imported, gemOwned: extras.gemOwned, newly: [] };
+    imported: !!row.imported, gemOwned: extras.gemOwned, newly: [], ended };
+  if (ended) for (const rw of ended.rewards) grantTier(s, rw);   // rewards reached but not claimed aren't lost
   // real-money purchases not paid out yet: Starter Pack coins and skin (the Pass premium is read from the purchases above)
   for (const p of extras.purchases) {
     if (s.granted.includes(Number(p.id))) continue;
     s.granted.push(Number(p.id));
     const it = R.PRODUCT_ITEMS[p.product];
     if (!it) continue;
+    if (it.passSeason) for (const rw of R.passLatePremium(s.pass, it.passSeason)) grantTier(s, rw);
     if (it.coins) s.coins += it.coins;
     if (it.skin && !s.owned.includes(it.skin)) { s.owned.push(it.skin); s.skin = it.skin; }
     s.newly.push(p.product);
@@ -61,7 +66,9 @@ const owns = (s, id) => id === 'default' || s.owned.includes(id) || s.gemOwned.i
 // what the browser gets back
 function snapshot(s) {
   return { coins: s.coins, owned: [...new Set(s.owned.concat(s.gemOwned))], skin: owns(s, s.skin) ? s.skin : 'default',
-    pass: s.pass, imported: s.imported, granted: s.newly };
+    pass: s.pass, imported: s.imported, granted: s.newly,
+    ended: s.ended ? { season: s.ended.season, tier: s.ended.tier, coins: s.ended.rewards.reduce((n, r) => n + (r.coins || 0), 0),
+      skins: s.ended.rewards.filter(r => r.skin).map(r => r.skin) } : null };
 }
 
 // changes to one player's save run one at a time (one game server); the version column also refuses a write
@@ -82,7 +89,7 @@ function update(userId, change, why) {
       const row = await readRow(userId);
       const s = stateOf(row, await extrasOf(userId));
       // purchases just paid out, or a new day's missions, are worth saving even when nothing else changes
-      const dirty = s.newly.length > 0 | R.passRefreshDay(s.pass) | (!!row.pass && row.pass.premium !== s.pass.premium);
+      const dirty = !!s.ended | s.newly.length > 0 | R.passRefreshDay(s.pass) | (!!row.pass && row.pass.premium !== s.pass.premium);
       const canon = () => JSON.stringify([s.coins, s.owned, s.skin, s.pass, s.granted, s.daily, s.imported]);
       const before = canon(), coins0 = s.coins, xp0 = s.pass.xp;
       const extra = change ? await change(s) : undefined;
@@ -110,25 +117,25 @@ function grantTier(s, rw) {
   if (rw.skin && !s.owned.includes(rw.skin)) s.owned.push(rw.skin);
 }
 // a finished race: coins for the place, Pass XP and missions. `online` races are the ones this server watched.
-function raceReward(s, { place, diff, online, stats }) {
+function raceReward(s, { place, diff, online, stats, char }) {
   const d = s.daily;
   const key = online ? 'onlineCoins' : 'soloCoins';
   const cap = online ? ONLINE_DAY_COINS : SOLO_DAY_COINS;
   let coins = Math.min(R.raceCoins(place, diff, online), Math.max(0, cap - (d[key] || 0)));
   let pass = { xp: 0, coins: 0, completed: [], tierBefore: R.tierOf(s.pass.xp), tierAfter: R.tierOf(s.pass.xp) };
   if (online || (d.soloRaces || 0) < SOLO_DAY_RACES) {
-    pass = R.passRecordRace(s.pass, { place, online, stats });
+    pass = R.passRecordRace(s.pass, { place, online, stats, char });
     if (!online) d.soloRaces = (d.soloRaces || 0) + 1;
   }
   d[key] = (d[key] || 0) + coins;
   s.coins += coins + pass.coins;
   return { coins, xp: pass.xp, passCoins: pass.coins, completed: pass.completed, tierBefore: pass.tierBefore, tierAfter: pass.tierAfter,
-    capped: coins < R.raceCoins(place, diff, online) };
+    mastery: pass.mastery || null, capped: coins < R.raceCoins(place, diff, online) };
 }
 
 // called by server.js when it has watched a signed-in player finish an online race properly
-exports.grantOnline = (userId, { place, diff, stats }) =>
-  update(userId, s => raceReward(s, { place, diff, online: true, stats }), 'online')
+exports.grantOnline = (userId, { place, diff, stats, char }) =>
+  update(userId, s => raceReward(s, { place, diff, online: true, stats, char }), 'online')
     .then(({ s, extra }) => ({ reward: extra, save: snapshot(s) }));
 // the tutorial finished without skipping (profile.js has already made sure this account is paid only once)
 exports.grantTutorial = userId =>
@@ -142,6 +149,12 @@ exports.grantTutorial = userId =>
 exports.ownedSkins = async userId => {
   const { s } = await update(userId, null);
   return new Set(snapshot(s).owned.concat('default'));
+};
+
+// the player's mastery level with a character, for the title, frame and jet colour others see online
+exports.masteryLevel = async (userId, char) => {
+  const { s } = await update(userId, null);
+  return R.masteryLevel(s.pass.mastery[char] || 0);
 };
 
 async function bodyOf(req) {
@@ -175,6 +188,8 @@ async function route(req, res, url) {
         // tiers already claimed in the browser stay claimed, so their rewards aren't paid twice
         for (const t of p.free) if (t <= tier && !s.pass.free.includes(t)) s.pass.free.push(t);
       }
+      const m = R.masteryClean(b.pass && b.pass.mastery, IMPORT_MAX_MASTERY);
+      for (const c in m) s.pass.mastery[c] = Math.max(s.pass.mastery[c] || 0, m[c]);
       return { imported: true };
     }, 'import'));
   }
@@ -221,7 +236,7 @@ async function route(req, res, url) {
         return { reward: { coins, xp: pass.xp, passCoins: pass.coins, completed: pass.completed, tierBefore: pass.tierBefore, tierAfter: pass.tierAfter,
           capped: coins < R.raceCoins(1, diff, false) } };
       }
-      return { reward: raceReward(s, { place, diff, online: false, stats: b.stats }) };
+      return { reward: raceReward(s, { place, diff, online: false, stats: b.stats, char: b.char }) };
     }, b.boss ? 'boss' : 'solo'));
   }
   return json(res, 404, { error: 'not found' });

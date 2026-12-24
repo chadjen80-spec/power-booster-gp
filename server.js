@@ -84,7 +84,7 @@ const LAN = Object.values(os.networkInterfaces()).flat().filter(a => a && a.fami
 function roomInfo(room) {
   return { t: 'room', code: room.code, host: room.host, racing: room.racing, track: room.track, diff: room.diff, items: room.items !== false, lan: LAN,
     mode: room.mode || null,
-    players: room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, tune: room.ranked ? null : p.tune || null }))
+    players: room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, ml: p.ml || 0, tune: room.ranked ? null : p.tune || null }))
       .concat((room.fakes || []).map(f => ({ id: f.id, name: f.name, char: f.char, skin: f.skin, tune: null }))) };
 }
 // the rooms anyone may join from the room list: waiting for friends, not private, not Ranked
@@ -134,11 +134,17 @@ async function cleanSkin(ws, s) {
   return ws.owned.has(k.id) ? k.id : 'default';
 }
 
+// the mastery level others see with a player's character: from their account, so guests (saved in the browser) show none
+async function masteryOf(ws, char) {
+  if (!ws.user || !economy.enabled) return 0;
+  try { return await economy.masteryLevel(ws.user.id, char); } catch (e) { console.warn('[mastery]', e.message); return 0; }
+}
+
 // a player joining or creating a room; a tuning that breaks the rules is dropped and the player told
 async function newPlayer(ws, m) {
   const char = cleanChar(m.char), tune = cleanTune(char, m.tune);
   if (m.tune && !tune) send(ws, { t: 'tuneRefused' });
-  return { id: ws.id, ws, name: cleanName(m.name), char, skin: await cleanSkin(ws, m.skin), tune };
+  return { id: ws.id, ws, name: cleanName(m.name), char, skin: await cleanSkin(ws, m.skin), tune, ml: await masteryOf(ws, char), mf: m.mf === true };
 }
 
 function leave(ws) {
@@ -161,7 +167,7 @@ function leave(ws) {
 function startRace(room) {
   room.racing = true;
   // Ranked races use every racer's own stats; other rooms race with the tuning each player sent (already checked)
-  const grid = room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, tier: p.tier, bot: false, tune: room.ranked ? null : p.tune || null }));
+  const grid = room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, ml: p.ml || 0, mf: !!p.mf, tier: p.tier, bot: false, tune: room.ranked ? null : p.tune || null }));
   // a room's lobby bots race under their own names, and more like them fill the grid (lobbybots.js); Ranked bots stay plain
   if (room.fakes) grid.push(...lobbyBots.grid(room, room.players, CHAR_IDS));
   const free = CHAR_IDS.filter(c => !grid.some(g => g.char === c));
@@ -172,8 +178,10 @@ function startRace(room) {
   }
   for (let i = grid.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [grid[i], grid[j]] = [grid[j], grid[i]]; }
   // the server checks every racer's reports against the road and their own top speed (raceguard.js)
-  room.guard = new RaceGuard(room.track, grid.map(g => ({ id: g.id, stats: g.tune || CHAR_STATS[g.char] || { speed: 5 } })), Date.now() + COUNTDOWN_MS);
-  for (const p of room.players) { p.ws.raceStats = null; p.ws.events = {}; }
+  const startAt = Date.now() + RULES.COUNTDOWN_MS;
+  room.guard = new RaceGuard(room.track, grid.map(g => ({ id: g.id, stats: g.tune || CHAR_STATS[g.char] || { speed: 5 } })), startAt);
+  if (room.ranked) room.ranked.start = startAt;
+  for (const p of room.players) { p.raceChar = p.char; p.ws.raceStats = null; p.ws.events = {}; }
   broadcast(room, { t: 'start', track: room.track, diff: room.diff, items: room.items !== false, grid, host: room.host, ranked: !!room.ranked });
   broadcast(room, roomInfo(room));
 }
@@ -203,8 +211,12 @@ function onFinished(room, id) {
   const p = room.players.find(q => q.id === id);
   if (!p || !p.ws.user || !economy.enabled) return;
   const ws = p.ws, place = room.guard.place(id);
-  economy.grantOnline(ws.user.id, { place, diff: room.diff, stats: ws.raceStats })
-    .then(r => send(ws, Object.assign({ t: 'reward', place }, r)))
+  economy.grantOnline(ws.user.id, { place, diff: room.diff, stats: ws.raceStats, char: p.raceChar })
+    .then(r => {
+      const got = r.reward && r.reward.mastery;
+      if (got && got.after > got.before && p.char === got.char && ws.room === room) { p.ml = got.after; broadcast(room, roomInfo(room)); }
+      send(ws, Object.assign({ t: 'reward', place }, r));
+    })
     .catch(e => { console.error('[economy] online reward', e); send(ws, { t: 'reward', error: true }); });
 }
 
@@ -212,7 +224,6 @@ function onFinished(room, id) {
 // Signed-in players queue; once two or more have waited QUEUE_WAIT_MS (or the grid is full) they race, bots fill
 // the rest. The server watches each player's own laps and decides the finishing order; ranked.js turns it into RP.
 const LAPS = 3;                  // as in js/game.js
-const COUNTDOWN_MS = 4200;       // race.cd in js/game.js
 const MIN_LAP_MS = 15000;        // no real lap is faster than this
 const QUEUE_WAIT_MS = 20000;
 const FINISH_GRACE_MS = 90000;   // after the first player finishes, the rest have this long
@@ -235,11 +246,11 @@ function startRanked(entries) {
     track: Math.floor(Math.random() * (MAX_TRACK + 1)), ranked: null };
   rooms.set(room.code, room);
   for (const q of entries) {
-    room.players.push({ id: q.ws.id, ws: q.ws, name: q.name, char: q.char, skin: q.skin, tier: q.icon });
+    room.players.push({ id: q.ws.id, ws: q.ws, name: q.name, char: q.char, skin: q.skin, ml: q.ml, mf: q.mf, tier: q.icon });
     q.ws.room = room;
     send(q.ws, { t: 'welcome', you: q.ws.id });
   }
-  room.ranked = { start: Date.now() + COUNTDOWN_MS, firstFinish: 0, done: false, humans: entries.length,
+  room.ranked = { firstFinish: 0, done: false, humans: entries.length, season: RULES.SEASON.id,
     players: Object.fromEntries(entries.map(q => [q.ws.id, { ws: q.ws, userId: q.user.id, name: q.name, share: q.share, lap: 0, lapAt: 0, finished: false, out: null }])) };
   for (const q of entries) q.ws.user = q.user;   // signed in: rewards go to this account
   broadcast(room, roomInfo(room));
@@ -254,7 +265,7 @@ function watchRanked(room, ws, m) {
   if (!me) return;
   const now = Date.now(), lap = me.l | 0;
   if (lap > p.lap) {
-    const tooSoon = p.lap >= 1 ? now - p.lapAt < MIN_LAP_MS : now < rk.start - 1000;
+    const tooSoon = p.lap >= 1 ? now - p.lapAt < MIN_LAP_MS : now < rk.start;
     if (lap !== p.lap + 1 || tooSoon) {
       p.out = 'invalid';
       console.warn(`[ranked] ${room.code}: ${p.name} reported lap ${lap} after lap ${p.lap} (${now - p.lapAt} ms): not counted`);
@@ -283,7 +294,7 @@ function checkRanked(room) {
   const order = ps.filter(p => p.finished).sort((a, b) => a.at - b.at)
     .concat(ps.filter(p => !p.finished).sort((a, b) => b.lap - a.lap || a.lapAt - b.lapAt));
   const results = order.map((p, i) => ({ userId: p.userId, name: p.name, share: p.share, place: i + 1, humans: rk.humans, reason: p.out }));
-  ranked.saveRace(results).then(out => {
+  ranked.saveRace(results, rk.season).then(out => {
     order.forEach((p, i) => { if (p.ws.room === room) send(p.ws, Object.assign({ t: 'rankedResult', place: i + 1, humans: rk.humans, out: p.out }, out[p.userId])); });
   }).catch(e => {
     console.error('[ranked] save', e);
@@ -364,10 +375,11 @@ async function onMessage(ws, m) {
     }
     case 'setChar': {
       if (!room || room.ranked) return;
-      const skin = await cleanSkin(ws, m.skin);
+      const char = cleanChar(m.char);
+      const [skin, ml] = await Promise.all([cleanSkin(ws, m.skin), masteryOf(ws, char)]);
       const p = room.players.find(q => q.ws === ws);
       if (!p || ws.room !== room) return;
-      p.char = cleanChar(m.char);
+      p.char = char; p.ml = ml; p.mf = m.mf === true;
       p.skin = skin;
       p.tune = cleanTune(p.char, m.tune);
       if (m.tune && !p.tune) send(ws, { t: 'tuneRefused' });
@@ -435,7 +447,7 @@ async function onMessage(ws, m) {
     }
     case 'rankedQueue': {
       if (!ranked.enabled) { send(ws, { t: 'error', msg: 'Ranked ยังไม่เปิดบนเซิร์ฟเวอร์นี้' }); return; }
-      if (ranked.seasonOver()) { send(ws, { t: 'error', msg: `Ranked ซีซัน ${ranked.SEASON} จบแล้ว รอซีซันใหม่` }); return; }
+      if (ranked.seasonOver()) { send(ws, { t: 'error', msg: `Ranked ซีซัน ${RULES.SEASON.id} จบแล้ว รอซีซันใหม่` }); return; }
       const req = ws.queueReq = (ws.queueReq || 0) + 1;   // a later leaveQueue cancels this request
       // not awaited: a leaveQueue sent meanwhile must still be handled
       supabase.userFromToken(String(m.token || '')).then(async user => {
@@ -445,14 +457,15 @@ async function onMessage(ws, m) {
         if (!(ws.user && ws.user.id === user.id)) ws.owned = null;
         ws.user = user;
         // the leaderboard name is the player's profile name when they have one (profile.js)
-        const [icon, skin, prof] = await Promise.all([ranked.iconOf(user.id), cleanSkin(ws, m.skin), profile.nameOf(user.id)]);
+        const char = cleanChar(m.char);
+        const [icon, skin, prof, ml] = await Promise.all([ranked.iconOf(user.id), cleanSkin(ws, m.skin), profile.nameOf(user.id), masteryOf(ws, char)]);
         if (req !== ws.queueReq || ws.readyState !== 1) return;
         leave(ws);
         // one queue spot per account: a second tab takes over from the first
         for (const q of queue.filter(q => q.user.id === user.id && q.ws !== ws)) { unqueue(q.ws); send(q.ws, { t: 'queue', n: 0, replaced: true }); }
         unqueue(ws);
         // share: the player ticked "show my name in the game's posts" (off unless they said yes)
-        queue.push({ ws, user, icon, name: cleanName(prof ? prof.name : m.name), share: m.share === true, char: cleanChar(m.char), skin, since: Date.now() });
+        queue.push({ ws, user, icon, name: cleanName(prof ? prof.name : m.name), share: m.share === true, char, ml, mf: m.mf === true, skin, since: Date.now() });
         sendQueue();
       }).catch(e => { console.error('[ranked] queue', e); send(ws, { t: 'error', msg: 'เข้าคิวไม่สำเร็จ ลองใหม่อีกครั้ง' }); });
       break;

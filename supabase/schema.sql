@@ -98,7 +98,7 @@ create table if not exists public.player_saves (
   coins integer not null default 200,
   owned text[] not null default '{}',        -- skins bought with coins, Pass skins, the Starter Pack skin (gem skins: gem_ledger)
   skin text not null default 'default',
-  pass jsonb not null default '{}',          -- { season, xp, free, prem, premium, day, missions, bonus }
+  pass jsonb not null default '{}',          -- { season, xp, free, prem, premium, day, missions, bonus, last, mastery: { char: xp } }
   granted bigint[] not null default '{}',    -- purchases (purchases.id) already paid out into this save
   daily jsonb not null default '{}',         -- today's reward counters, against farming races: { day, soloCoins, soloRaces, soloAt, onlineCoins }
   imported boolean not null default false,   -- a guest's browser save was brought in (once)
@@ -162,3 +162,5 @@ create table if not exists public.profiles (
 alter table public.profiles enable row level security;
 drop policy if exists "read own profile" on public.profiles;
 create policy "read own profile" on public.profiles for select using (auth.uid() = user_id);
+-- the male/female step was removed: new profiles have no gender (the column is kept, unused)
+alter table public.profiles alter column gender drop not null;

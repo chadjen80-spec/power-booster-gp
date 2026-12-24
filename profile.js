@@ -1,4 +1,4 @@
-// Player profiles: the racer name, male/female pick, starting racer and country a new player sets up (js/game.js
+// Player profiles: the racer name, starting racer and country a new player sets up (js/game.js
 // onboarding), kept in Supabase table `profiles`. The Ranked leaderboard shows this name with the country's flag
 // (ranked.js), and the profile row also remembers that the tutorial reward was paid (once per account).
 // A database set up before the table existed answers 503 here, and the game keeps the profile in the browser instead
@@ -24,14 +24,15 @@ async function rows(query, opts) {
 function clean(b) {
   const name = R.cleanProfileName(b && b.name);
   if (!name) return { error: 'ชื่อต้องยาว 2-14 ตัวอักษร' };
-  const gender = R.GENDERS.includes(b.gender) ? b.gender : null;
-  if (!gender) return { error: 'เลือกเพศของตัวละครก่อน' };
   const country = R.country(b.country);
   if (!country) return { error: 'เลือกประเทศก่อน' };
-  return { name, gender, country, char: CHAR_IDS.includes(b.char) ? b.char : null };
+  // gender is no longer asked (every racer is in one list); an older cached game may still send one
+  const p = { name, country, char: CHAR_IDS.includes(b.char) ? b.char : null };
+  if (R.GENDERS.includes(b.gender)) p.gender = b.gender;
+  return p;
 }
 
-const view = p => (p ? { name: p.name, gender: p.gender, country: p.country, char: p.char, tutorialRewarded: !!p.tutorial_rewarded } : null);
+const view = p => (p ? { name: p.name, country: p.country, char: p.char, tutorialRewarded: !!p.tutorial_rewarded } : null);
 
 async function get(userId) {
   return (await rows(`profiles?user_id=eq.${uidq(userId)}&select=${COLS}`))[0] || null;
@@ -49,11 +50,19 @@ async function lookup(userIds) {
   }
 }
 
+// The gender column is unused now. A profile that has one keeps it. A new profile is saved without one; a database
+// whose gender column still says "not null" (supabase/schema.sql not run again since then) gets 'm' instead.
 async function save(userId, p) {
-  const [row] = await rows('profiles?on_conflict=user_id', { method: 'POST',
+  const upsert = gender => rows('profiles?on_conflict=user_id', { method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
-    body: JSON.stringify({ user_id: userId, name: p.name, gender: p.gender, country: p.country, char: p.char, updated_at: new Date().toISOString() }) });
-  return row;
+    body: JSON.stringify({ user_id: userId, name: p.name, gender, country: p.country, char: p.char, updated_at: new Date().toISOString() }) });
+  const old = await get(userId);
+  const gender = p.gender || (old && old.gender) || null;
+  try { return (await upsert(gender))[0]; }
+  catch (e) {
+    if (gender || !/23502|not-null|null value/i.test(e.message)) throw e;
+    return (await upsert('m'))[0];
+  }
 }
 
 // pays the tutorial reward if this account hasn't had it: the row is flipped first, so two requests can't both pay
@@ -101,4 +110,4 @@ exports.handle = (req, res, url) => {
 exports.nameOf = async userId => {
   try { const p = await get(userId); return p ? { name: p.name, country: p.country } : null; } catch (e) { return null; }
 };
-Object.assign(exports, { clean, lookup, claimTutorial, MissingTable });
+Object.assign(exports, { clean, save, lookup, claimTutorial, MissingTable });

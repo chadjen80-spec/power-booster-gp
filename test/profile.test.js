@@ -24,13 +24,37 @@ test('flags: country codes become flag emoji, unknown codes a white flag', () =>
   for (const [c] of R.COUNTRIES) assert.strictEqual(R.country(c), c);
 });
 
-test('a profile from the browser is checked before it is saved', () => {
-  assert.deepStrictEqual(profile.clean({ name: 'Beam', gender: 'f', country: 'TH', char: 'nova' }),
-    { name: 'Beam', gender: 'f', country: 'TH', char: 'nova' });
-  assert.ok(profile.clean({ name: 'B', gender: 'f', country: 'TH' }).error);
-  assert.ok(profile.clean({ name: 'Beam', gender: 'x', country: 'TH' }).error);
-  assert.ok(profile.clean({ name: 'Beam', gender: 'm', country: 'XX' }).error);
-  assert.strictEqual(profile.clean({ name: 'Beam', gender: 'm', country: 'TH', char: 'hacker' }).char, null);
+test('a profile from the browser is checked before it is saved (no gender needed)', () => {
+  assert.deepStrictEqual(profile.clean({ name: 'Beam', country: 'TH', char: 'nova' }), { name: 'Beam', country: 'TH', char: 'nova' });
+  assert.ok(profile.clean({ name: 'B', country: 'TH' }).error);
+  assert.ok(profile.clean({ name: 'Beam', country: 'XX' }).error);
+  assert.strictEqual(profile.clean({ name: 'Beam', country: 'TH', char: 'hacker' }).char, null);
+  // an older cached game still sends a gender: kept when it is a known one, ignored otherwise (never refused)
+  assert.strictEqual(profile.clean({ name: 'Beam', gender: 'f', country: 'TH' }).gender, 'f');
+  assert.strictEqual(profile.clean({ name: 'Beam', gender: 'x', country: 'TH' }).error, undefined);
+  assert.strictEqual(profile.clean({ name: 'Beam', gender: 'x', country: 'TH' }).gender, undefined);
+});
+
+test('saving keeps an existing gender, and a new profile works whether or not the database still needs one', async () => {
+  const rows = sb.rows;
+  const sent = [];
+  const fake = (existing, notNull) => async (query, opts) => {
+    if (!opts) return existing ? [existing] : [];   // the GET of the current row
+    const body = JSON.parse(opts.body);
+    sent.push(body.gender);
+    if (notNull && body.gender == null) throw new Error('23502 null value in column "gender" violates not-null constraint');
+    return [Object.assign({ tutorial_rewarded: false }, body)];
+  };
+  try {
+    sb.rows = fake({ name: 'Old', gender: 'f', country: 'TH' }, true);
+    assert.strictEqual((await profile.save('u1', { name: 'New', country: 'JP', char: 'ruby' })).gender, 'f');
+    sent.length = 0; sb.rows = fake(null, false);
+    assert.strictEqual((await profile.save('u2', { name: 'Neu', country: 'TH', char: 'nova' })).gender, null);
+    assert.deepStrictEqual(sent, [null]);
+    sent.length = 0; sb.rows = fake(null, true);
+    assert.strictEqual((await profile.save('u3', { name: 'Neu', country: 'TH', char: 'nova' })).gender, 'm');
+    assert.deepStrictEqual(sent, [null, 'm']);
+  } finally { sb.rows = rows; }
 });
 
 test('the tutorial reward is paid once per account, even when asked twice at the same time', async () => {
