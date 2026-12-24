@@ -10,7 +10,10 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js",
+    "rollback": "node scripts/rollback.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.17.0",
