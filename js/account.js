@@ -20,7 +20,7 @@
     const r = await fetch(path, Object.assign({}, opts,
       { headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}) }));
     const body = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(body.error || 'HTTP ' + r.status), { status: r.status });
+    if (!r.ok) throw Object.assign(new Error(body.error || 'HTTP ' + r.status), { status: r.status, wait: body.wait });
     return body;
   };
   acc.login = async email => {

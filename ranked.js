@@ -54,22 +54,40 @@ const publicRow = (r, prof) => ({ name: (prof && prof.name) || r.name, country: 
 
 // results: [{ userId, name, share, place, humans, reason }] for one race; returns { [userId]: { delta, rp, tier } }
 // season: the one the race started in, which may have ended meanwhile
-async function saveRace(results, season = R.SEASON.id) {
+// a player whose row can't be saved, even after trying again, gets { error: true }; the others still get theirs
+const writing = new Set();   // races being saved: the server waits for them before it stops
+function saveRace(results, season) {
+  const p = saveAll(results, season), q = p.catch(() => {}).then(() => writing.delete(q));
+  writing.add(q);
+  return p;
+}
+const settled = () => Promise.all([...writing]);
+async function again(fn) {
+  for (const wait of [500, 2000]) { try { return await fn(); } catch (e) { console.warn('[ranked] trying again:', e.message); await new Promise(ok => setTimeout(ok, wait)); } }
+  return fn();
+}
+async function saveAll(results, season = R.SEASON.id) {
   const out = {};
   for (const x of results) {
-    const row = (await rowOf(x.userId, season)) || { rp: 0, wins: 0, races: 0 };
+    try { out[x.userId] = await saveOne(x, season); }
+    catch (e) { console.error('[ranked] save', e); out[x.userId] = { error: true }; }
+  }
+  return out;
+}
+async function saveOne(x, season) {
+    const row = (await again(() => rowOf(x.userId, season))) || { rp: 0, wins: 0, races: 0 };
     const delta = rpDelta(x.place, x.humans, row.rp);
     const rp = Math.max(0, row.rp + delta);
     const body = { user_id: x.userId, season, name: x.name, rp, wins: row.wins + (x.place === 1 ? 1 : 0),
       races: row.races + 1, updated_at: new Date().toISOString() };
     if (shareCol) body.share_post = x.share === true;
-    await sb.rows('ranked?on_conflict=user_id,season', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' },
-      body: JSON.stringify(body) });
+    // the new totals, not an addition, so writing them twice is harmless
+    await again(() => sb.rows('ranked?on_conflict=user_id,season', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' },
+      body: JSON.stringify(body) }));
     await sb.rows('ranked_results', { method: 'POST',
-      body: JSON.stringify({ user_id: x.userId, season, place: x.place, humans: x.humans, rp_delta: delta, reason: x.reason || null }) });
-    out[x.userId] = { delta, rp, tier: tierOf(rp).id };
-  }
-  return out;
+      body: JSON.stringify({ user_id: x.userId, season, place: x.place, humans: x.humans, rp_delta: delta, reason: x.reason || null }) })
+      .catch(e => console.warn('[ranked] log', e.message));   // the RP is saved already
+    return { delta, rp, tier: tierOf(rp).id };
 }
 
 // the tier icon shown next to a player's name in ranked races

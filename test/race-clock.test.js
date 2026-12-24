@@ -27,7 +27,7 @@ function startRoom(ranked) {
     RULES, RaceGuard, Date: { now: () => now++ }, MAX_PLAYERS: 1,
     rooms: new Map(), makeCode: () => 'test', MAX_TRACK: 0, send() {},
     CHAR_IDS: ['nova'], CHAR_STATS: { nova: { speed: 3 } },
-    broadcast() {}, roomInfo() {}, ranked: { saveRace: async () => ({}) }, console: { warn() {} },
+    crypto: require('node:crypto'), broadcast() {}, roomInfo() {}, ranked: { saveRace: async () => ({}) }, console: { warn() {} },
   });
   const ws = { id: 'local' };
   if (ranked) startRanked([{ ws, char: 'nova', user: { id: 'test' } }]);

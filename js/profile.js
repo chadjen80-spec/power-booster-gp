@@ -69,16 +69,13 @@
   };
 
   // the tutorial was finished without skipping: { coins, xp } paid now, or null (already paid before, or failed)
-  prof.claimTutorial = async () => {
+  // kept(): the server can't be reached; it is paid later (js/econ.js)
+  prof.claimTutorial = async kept => {
     const T = R.TUTORIAL_REWARD;
-    if (acc.user && prof.onServer) {
-      try {
-        const r = await acc.api('/api/profile/tutorial', { method: 'POST', body: '{}' });
-        if (r.save) PB.econ.apply(r.save);
-        return r.reward;
-      } catch (e) { if (e.status !== 409) console.warn('[profile] tutorial', e.message); return null; }
+    if (acc.user) {
+      try { return await PB.econ.claim({ id: 'tutorial-' + acc.user.id, path: '/api/profile/tutorial', body: {}, kept }); }
+      catch (e) { if (e.status !== 409) console.warn('[profile] tutorial', e.message); return null; }
     }
-    if (acc.user) return null;   // signed in but the server can't record it yet: nothing paid rather than paid twice
     try { if (localStorage.getItem(TUT_PAID) === '1') return null; localStorage.setItem(TUT_PAID, '1'); } catch (e) { return null; }
     PB.shop.guestAdd({ coins: T.coins });
     PB.pass.guestAddXp(T.xp);

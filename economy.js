@@ -14,6 +14,11 @@ const SOLO_DAY_COINS = 2000;            // coins from solo races per day (Thaila
 const SOLO_DAY_RACES = 40;              // solo races per day that count for the Pass
 const ONLINE_DAY_COINS = 4000;          // online races are checked by the server, but still capped
 
+// Results already paid, newest last, kept in the save next to the day's counters: [[result id, reward], ...]. The game
+// sends a result again when it got no answer (js/econ.js), and the same id is answered from here instead of paid twice.
+const PAID_KEEP = 24;                   // more than the game ever keeps waiting (js/econ.js MAX)
+const RETRY_MS = [1000, 4000, 15000, 30000];   // an online reward the database refused is tried again after these
+
 const uidq = id => encodeURIComponent(id);
 const today = () => R.dayKey();
 
@@ -46,7 +51,7 @@ function stateOf(row, extras) {
   if (ended) pass.last.prem = ended.premium;
   pass.premium = has(pass.season);
   const s = { coins: Math.max(0, row.coins | 0), owned: (row.owned || []).filter(id => R.cosmetic(id)), skin: row.skin || 'default',
-    pass, granted: (row.granted || []).map(Number), daily: row.daily && row.daily.day === today() ? row.daily : { day: today() },
+    pass, granted: (row.granted || []).map(Number), daily: row.daily && row.daily.day === today() ? row.daily : Object.assign({ day: today() }, row.daily && row.daily.paid ? { paid: row.daily.paid } : {}),
     imported: !!row.imported, gemOwned: extras.gemOwned, newly: [], ended };
   if (ended) for (const rw of ended.rewards) grantTier(s, rw);   // rewards reached but not claimed aren't lost
   // real-money purchases not paid out yet: Starter Pack coins and skin (the Pass premium is read from the purchases above)
@@ -109,12 +114,22 @@ function update(userId, change, why) {
     throw new Error('save busy');
   });
 }
-class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+class ApiError extends Error { constructor(status, msg, more) { super(msg); this.status = status; this.more = more; } }
 
 // ---------- what changes a save ----------
 function grantTier(s, rw) {
   if (rw.coins) s.coins += rw.coins;
   if (rw.skin && !s.owned.includes(rw.skin)) s.owned.push(rw.skin);
+}
+const resultId = v => (typeof v === 'string' && /^[\w-]{8,40}$/.test(v) ? v : null);
+const paidReward = (s, id) => { const p = id && (s.daily.paid || []).find(x => x[0] === id); return p ? p[1] : null; };
+// pays a result once: `pay` runs only the first time this id is seen (no id: an older cached game, paid as before)
+function payOnce(s, id, pay) {
+  const old = paidReward(s, id);
+  if (old) return old;
+  const reward = pay();
+  if (id) s.daily.paid = (s.daily.paid || []).concat([[id, reward]]).slice(-PAID_KEEP);
+  return reward;
 }
 // a finished race: coins for the place, Pass XP and missions. `online` races are the ones this server watched.
 function raceReward(s, { place, diff, online, stats, char }) {
@@ -134,17 +149,37 @@ function raceReward(s, { place, diff, online, stats, char }) {
 }
 
 // called by server.js when it has watched a signed-in player finish an online race properly
-exports.grantOnline = (userId, { place, diff, stats, char }) =>
-  update(userId, s => raceReward(s, { place, diff, online: true, stats, char }), 'online')
-    .then(({ s, extra }) => ({ reward: extra, save: snapshot(s) }));
+// (nobody else will ask for this reward, so a database hiccup is retried here; `id`: the race, paid once per player)
+exports.grantOnline = (userId, { id, place, diff, stats, char }) => track(retry(() =>
+  update(userId, s => payOnce(s, resultId(id), () => raceReward(s, { place, diff, online: true, stats, char })), 'online')
+    .then(({ s, extra }) => ({ reward: extra, save: snapshot(s) }))));
+async function retry(fn) {
+  for (let i = 0; ; i++) {
+    try { return await fn(); }
+    catch (e) {
+      if (i >= RETRY_MS.length) throw e;
+      console.warn('[economy] online reward, trying again:', e.message);
+      await new Promise(ok => setTimeout(ok, RETRY_MS[i]));
+    }
+  }
+}
+// rewards still being written: the server waits for them before it stops (server.js shutdown)
+const writing = new Set();
+function track(p) { const q = p.catch(() => {}).then(() => writing.delete(q)); writing.add(q); return p; }
+exports.settled = () => Promise.all([...writing]);
 // the tutorial finished without skipping (profile.js has already made sure this account is paid only once)
 exports.grantTutorial = userId =>
   update(userId, s => {
     const { coins, xp } = R.TUTORIAL_REWARD, tierBefore = R.tierOf(s.pass.xp);
     s.coins += coins;
     s.pass.xp = Math.min(R.MAX_XP, s.pass.xp + xp);
-    return { coins, xp, tierBefore, tierAfter: R.tierOf(s.pass.xp) };
+    return payOnce(s, 'tutorial', () => ({ coins, xp, tierBefore, tierAfter: R.tierOf(s.pass.xp) }));
   }, 'tutorial').then(({ s, extra }) => ({ reward: extra, save: snapshot(s) }));
+// what a result already paid ({ reward, save }), or null
+exports.paid = async (userId, id) => {
+  const { s } = await update(userId, null), reward = paidReward(s, id);
+  return reward && { reward, save: snapshot(s) };
+};
 // the skins a signed-in player may show to others online
 exports.ownedSkins = async userId => {
   const { s } = await update(userId, null);
@@ -228,20 +263,22 @@ async function route(req, res, url) {
 
   // a race against bots (or a Boss Stage run) finished in the browser: rate-limited, and capped per day
   if (url === '/api/race/solo') {
-    const place = int(b.place, 1, 8), diff = int(b.diff, 0, 2);
+    const place = int(b.place, 1, 8), diff = int(b.diff, 0, 2), rid = resultId(b.id);
     if (!place || diff === null) return json(res, 400, { error: 'bad result' });
     return reply(await update(id, s => {
-      const d = s.daily, now = Date.now();
-      if (d.soloAt && now - d.soloAt < SOLO_MIN_GAP_MS) throw new ApiError(429, 'too soon');
+      const d = s.daily, now = Date.now(), old = paidReward(s, rid);
+      if (old) return { reward: old };   // sent again: the first answer got lost
+      // results that waited in the game come in one after another, so it is told how long to wait
+      if (d.soloAt && now - d.soloAt < SOLO_MIN_GAP_MS) throw new ApiError(429, 'too soon', { wait: SOLO_MIN_GAP_MS - (now - d.soloAt) });
       d.soloAt = now;
       if (b.boss) {   // the Boss Stage pays the winner's coins, no race XP, and counts for the daily Boss mission
         const coins = Math.min(R.raceCoins(1, diff, false), Math.max(0, SOLO_DAY_COINS - (d.soloCoins || 0)));
         const pass = R.passRecordBoss(s.pass);
         d.soloCoins = (d.soloCoins || 0) + coins; s.coins += coins + pass.coins;
-        return { reward: { coins, xp: pass.xp, passCoins: pass.coins, completed: pass.completed, tierBefore: pass.tierBefore, tierAfter: pass.tierAfter,
-          capped: coins < R.raceCoins(1, diff, false) } };
+        return { reward: payOnce(s, rid, () => ({ coins, xp: pass.xp, passCoins: pass.coins, completed: pass.completed, tierBefore: pass.tierBefore, tierAfter: pass.tierAfter,
+          capped: coins < R.raceCoins(1, diff, false) })) };
       }
-      return { reward: raceReward(s, { place, diff, online: false, stats: b.stats, char: b.char }) };
+      return { reward: payOnce(s, rid, () => raceReward(s, { place, diff, online: false, stats: b.stats, char: b.char })) };
     }, b.boss ? 'boss' : 'solo'));
   }
   return json(res, 404, { error: 'not found' });
@@ -249,7 +286,7 @@ async function route(req, res, url) {
 
 exports.handle = (req, res, url) => {
   route(req, res, url).catch(e => {
-    if (e instanceof ApiError) return json(res, e.status, { error: e.message });
+    if (e instanceof ApiError) return json(res, e.status, Object.assign({ error: e.message }, e.more));
     console.error('[economy]', e);
     if (!res.headersSent) json(res, 500, { error: 'server error' });
   });

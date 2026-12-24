@@ -66,10 +66,11 @@ async function save(userId, p) {
 }
 
 // pays the tutorial reward if this account hasn't had it: the row is flipped first, so two requests can't both pay
-async function claimTutorial(userId) {
+// again: the game asks once more because it got no answer, so say what was paid
+async function claimTutorial(userId, again) {
   const done = await rows(`profiles?user_id=eq.${uidq(userId)}&tutorial_rewarded=eq.false`, { method: 'PATCH',
     headers: { Prefer: 'return=representation' }, body: JSON.stringify({ tutorial_rewarded: true }) });
-  if (!done.length) return null;
+  if (!done.length) return again ? economy.paid(userId, 'tutorial') : null;
   try { return await economy.grantTutorial(userId); }
   catch (e) {   // the coins didn't arrive: let them try again
     await rows(`profiles?user_id=eq.${uidq(userId)}`, { method: 'PATCH', body: JSON.stringify({ tutorial_rewarded: false }) }).catch(() => {});
@@ -92,7 +93,9 @@ async function route(req, res, url) {
   if (url === '/api/profile/tutorial' && req.method === 'POST') {
     if (!economy.enabled) return json(res, 503, { error: 'saves are not set up on this server' });
     if (!(await get(user.id))) return json(res, 409, { error: 'no profile yet' });
-    const r = await claimTutorial(user.id);
+    let b = {};
+    try { b = JSON.parse(await readBody(req) || '{}') || {}; } catch (e) { /* a first claim */ }
+    const r = await claimTutorial(user.id, b.again === true);
     if (!r) return json(res, 409, { error: 'already rewarded' });
     return json(res, 200, r);
   }

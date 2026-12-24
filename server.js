@@ -16,6 +16,7 @@ try {
 const payments = require('./payments');
 const supabase = require('./supabase');
 const ranked = require('./ranked');
+const crypto = require('crypto');
 const economy = require('./economy');
 const { RaceGuard } = require('./raceguard');
 const RULES = require('./js/rules');
@@ -178,6 +179,7 @@ function leave(ws) {
 // humans + bots up to 8, shuffled starting grid; bots take characters nobody picked first
 function startRace(room) {
   room.racing = true;
+  room.raceId = crypto.randomUUID();   // this race's rewards are paid once per player under this id (economy.js)
   // Ranked races use every racer's own stats; other rooms race with the tuning each player sent (already checked)
   const grid = room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, outfit: p.outfit || '', ml: p.ml || 0, mf: !!p.mf, tier: p.tier, bot: false, tune: room.ranked ? null : p.tune || null }));
   // a room's lobby bots race under their own names, and more like them fill the grid (lobbybots.js); Ranked bots stay plain
@@ -194,7 +196,7 @@ function startRace(room) {
   room.guard = new RaceGuard(room.track, grid.map(g => ({ id: g.id, stats: g.tune || CHAR_STATS[g.char] || { speed: 5 } })), startAt);
   if (room.ranked) room.ranked.start = startAt;
   for (const p of room.players) { p.raceChar = p.char; p.ws.raceStats = null; p.ws.events = {}; }
-  broadcast(room, { t: 'start', track: room.track, diff: room.diff, items: room.items !== false, grid, host: room.host, ranked: !!room.ranked });
+  broadcast(room, { t: 'start', race: room.raceId, track: room.track, diff: room.diff, items: room.items !== false, grid, host: room.host, ranked: !!room.ranked });
   broadcast(room, roomInfo(room));
 }
 
@@ -222,14 +224,14 @@ function onFlagged(room, id, why) {
 function onFinished(room, id) {
   const p = room.players.find(q => q.id === id);
   if (!p || !p.ws.user || !economy.enabled) return;
-  const ws = p.ws, place = room.guard.place(id);
-  economy.grantOnline(ws.user.id, { place, diff: room.diff, stats: ws.raceStats, char: p.raceChar })
+  const ws = p.ws, place = room.guard.place(id), race = room.raceId;
+  economy.grantOnline(ws.user.id, { id: race, place, diff: room.diff, stats: ws.raceStats, char: p.raceChar })
     .then(r => {
       const got = r.reward && r.reward.mastery;
       if (got && got.after > got.before && p.char === got.char && ws.room === room) { p.ml = got.after; broadcast(room, roomInfo(room)); }
-      send(ws, Object.assign({ t: 'reward', place }, r));
+      send(ws, Object.assign({ t: 'reward', race, place }, r));
     })
-    .catch(e => { console.error('[economy] online reward', e); send(ws, { t: 'reward', error: true }); });
+    .catch(e => { console.error('[economy] online reward', e); send(ws, { t: 'reward', race, error: true }); });
 }
 
 // ---------- ranked ----------
@@ -515,8 +517,10 @@ function shutdown(sig) {
   for (const ws of wss.clients) send(ws, { t: 'serverRestart' });
   setTimeout(() => {
     for (const ws of wss.clients) ws.close(1012, 'server restart');
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 3000).unref();
+    // rewards and RP of races that did finish are still written, for up to 8 s
+    const closed = new Promise(ok => { server.close(ok); setTimeout(ok, 3000); });
+    Promise.all([closed, economy.settled(), ranked.settled()]).then(() => process.exit(0));
+    setTimeout(() => process.exit(0), 8000).unref();
   }, 500);
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));

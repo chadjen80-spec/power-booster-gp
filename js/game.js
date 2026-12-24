@@ -539,8 +539,10 @@
   // online, signed in: what the server paid out after watching this player finish (it may come before the results screen)
   PB.net.on('reward', m => {
     if (m.save) PB.econ.apply(m.save);
-    if (!race || !race.online) return;
-    race.reward = m.error ? null : m.reward;
+    if (m.error) return;   // the results screen asks again itself (claimReward)
+    if (m.race) PB.econ.settle(m.race, m.reward);
+    if (!race || (m.race ? race.id !== m.race : !race.online)) return;   // an earlier race
+    race.reward = m.reward;
     if (race.phase === 'done') renderReward(race.reward);
   });
   // the server caught this player's racer breaking the rules: it no longer counts, and pays nothing
@@ -548,6 +550,7 @@
     console.warn('[race] flagged by the server:', m.why);
     if (!race || !race.online) return;
     race.flagged = true;
+    PB.econ.settle(race.id, null);
     bigMsg('⚠️ ข้อมูลการแข่งผิดปกติ', true);
     if (race.phase === 'done') renderReward(null);
   });
@@ -580,6 +583,7 @@
     $('scr-results').classList.remove('show');
     rk.queued = false; rk.result = null;
     startRace(m.grid);
+    if (m.race) race.id = m.race;
     race.ranked = !!m.ranked;
     metric('race_start', { mode: race.ranked ? 'ranked' : 'online', char: race.player.def.id });
   });
@@ -3218,7 +3222,7 @@
     const scene = new THREE.Scene();
     const tdef = opts.boss ? PB.BOSS_TRACK : PB.TRACKS[opts.tutorial ? 0 : state.trackIdx];   // the tutorial always runs on Coral Cove
     const track = PB.buildTrack(tdef, scene);
-    race = { scene, track, racers: [], boxes: [], projectiles: [], mines: [], effects: [], fires: [], bolts: [], time: 0, phase: 'countdown', cd: GRID_CD, stats: {},
+    race = { id: PB.newId(), scene, track, racers: [], boxes: [], projectiles: [], mines: [], effects: [], fires: [], bolts: [], time: 0, phase: 'countdown', cd: GRID_CD, stats: {},
       shake: 0, flash: 0, paused: false, standingsT: 0, finishT: 0, camPos: null, camLook: null,
       online: !!grid && PB.net.connected(), pidSeq: 0, netT: 0, start: { state: 'wait' }, laps: opts.boss ? 1 : opts.tutorial ? 999 : LAPS, bossMode: !!opts.boss, tutorial: !!opts.tutorial };
     document.body.classList.toggle('boss-mode', !!opts.boss);
@@ -3344,36 +3348,32 @@
     renderResults();
     const online = race.online;
     $('res-pass').innerHTML = '';
-    if (!PB.shop.signedIn) {
+    if (!signedIn()) {
       // guest: coins and Pass XP are kept in this browser
       const coins = PB.shop.guestReward(p.place, state.diff, online);
       const ps = PB.pass.guestRecordRace({ place: p.place, online, stats: race.stats, char: p.def.id });
       renderReward({ coins, xp: ps.xp, passCoins: ps.coins, completed: ps.completed, tierBefore: ps.tierBefore, tierAfter: ps.tierAfter, mastery: ps.mastery });
-    } else if (online) {
-      // signed in online: the server pays out once it has watched this player finish (net 'reward' / 'flagged')
-      if (race.reward || race.flagged) renderReward(race.reward);
-      else {
-        $('res-coins').innerHTML = '<span>กำลังบันทึกรางวัลกับเซิร์ฟเวอร์...</span>';
-        const r = race;
-        setTimeout(() => { if (race === r && !r.reward && !r.flagged) $('res-coins').innerHTML = '<span>เซิร์ฟเวอร์นี้ไม่ได้บันทึกรางวัลให้บัญชีของคุณ</span>'; }, 10000);
-      }
-    } else {
-      // signed in against bots: the server pays out (it limits how fast and how much, see economy.js)
-      $('res-coins').innerHTML = '<span>กำลังบันทึกรางวัล...</span>';
-      const r = race;
-      PB.econ.soloRace({ place: p.place, diff: state.diff, stats: race.stats, char: p.def.id })
-        .then(rw => { if (race === r) renderReward(rw); })
-        .catch(e => {
-          if (race !== r) return;
-          $('res-coins').innerHTML = `<span>${e.status === 429 ? 'แข่งเร็วเกินไป รอบนี้ไม่ได้รับรางวัล' : 'บันทึกรางวัลไม่สำเร็จ'}</span>`;
-        });
-    }
+    } else if (race.reward || race.flagged) renderReward(race.flagged ? null : race.reward);
+    // signed in: the server pays out (it limits how fast and how much, see economy.js). Online it does so by itself
+    // once it has watched this player finish (net 'reward' / 'flagged'), so it is only asked if that doesn't come
+    else claimReward({ place: p.place, diff: state.diff, stats: race.stats, char: p.def.id, delay: online ? 12000 : 0 });
     $('btn-again').textContent = race.ranked ? 'Ranked อีกรอบ' : online ? (PB.net.isHost() ? 'กลับล็อบบี้ (ทุกคน)' : 'กลับล็อบบี้') : 'แข่งอีกครั้ง';
     $('btn-tracks').classList.toggle('hidden', online || !!race.ranked);
     $('btn-chars').classList.toggle('hidden', online || !!race.ranked);
     renderRankedResult();
     $('scr-results').classList.add('show');
     audio.stopEngine();
+  }
+  // signed in, even if the account's save couldn't be loaded: the reward belongs to the account, not to the guest save
+  const signedIn = () => PB.shop.signedIn || !!PB.account.user;
+  // asks the server for this race's reward; until it answers the result is kept in the browser and sent again (js/econ.js)
+  function claimReward(result) {
+    const r = race, say = t => { if (race === r) $('res-coins').innerHTML = `<span>${t}</span>`; };
+    say('กำลังบันทึกรางวัล...');
+    PB.econ.soloRace(Object.assign({ id: r.id, kept: queued => say(queued ? 'เซิร์ฟเวอร์เพิ่งจ่ายรางวัลรอบก่อน รอบนี้เข้าคิวไว้แล้ว จะได้รับเองในอีกสักครู่'
+      : 'ยังต่อเซิร์ฟเวอร์ไม่ได้ เก็บผลรอบนี้ไว้ในเครื่องแล้ว ต่อเน็ตได้เมื่อไรจะรับรางวัลให้เอง (ภายใน 7 วัน)') }, result))
+      .then(rw => { if (race !== r) PB.econ.late(rw); else if (!r.reward) { r.reward = rw; renderReward(rw); } })
+      .catch(e => { if (!r.flagged) { console.warn('[race] reward', e.message); say('รอบนี้ไม่ได้รับรางวัล'); } });
   }
   // what a race paid: { coins, xp, passCoins, completed, tierBefore, tierAfter, capped }; null when the server refused it
   function renderReward(rw) {
@@ -3482,7 +3482,7 @@
     el.classList.remove('hidden');
     if (tut.skipped) { el.textContent = 'ข้ามบางขั้น จึงไม่ได้รับรางวัลบทสอน • ทำครบทุกขั้นเพื่อรับรางวัล'; el.className = 'tut-reward none'; return; }
     el.textContent = 'กำลังรับรางวัล...'; el.className = 'tut-reward';
-    PB.profile.claimTutorial().then(r => {
+    PB.profile.claimTutorial(() => { el.textContent = 'ยังต่อเซิร์ฟเวอร์ไม่ได้ ต่อเน็ตได้เมื่อไรจะรับรางวัลบทสอนให้เอง'; }).then(r => {
       el.innerHTML = r ? `🎁 รางวัลบทสอน: <b>🪙 +${r.coins}</b> และ <b>+${r.xp} XP</b>` : 'รับรางวัลบทสอนไปแล้ว';
       if (!r) el.className = 'tut-reward none';
       if (PB.profile.current && r) PB.profile.current.tutorialRewarded = true;
@@ -3765,15 +3765,11 @@
       `<td>${won ? fmtTime(p.finishTime) : `ไปได้ ${Math.round(frac * 100)}%`}</td></tr>`;
     $('res-pass').innerHTML = '';
     // a win pays the stage's coins and counts for the daily Boss mission (js/rules.js passRecordBoss)
-    if (won && !PB.shop.signedIn) {
+    if (won && !signedIn()) {
       const coins = PB.shop.guestReward(1, state.diff, false), ps = PB.pass.guestRecordBoss();
       renderReward({ coins, xp: ps.xp, passCoins: ps.coins, completed: ps.completed, tierBefore: ps.tierBefore, tierAfter: ps.tierAfter });
     } else if (won) {
-      $('res-coins').innerHTML = '<span>กำลังบันทึกรางวัล...</span>';
-      const r = race;
-      PB.econ.soloRace({ place: 1, diff: state.diff, boss: true })
-        .then(rw => { if (race === r) renderReward(rw); })
-        .catch(e => { if (race === r) $('res-coins').innerHTML = `<span>${e.status === 429 ? 'เล่นเร็วเกินไป รอบนี้ไม่ได้รับรางวัล' : 'บันทึกรางวัลไม่สำเร็จ'}</span>`; });
+      claimReward({ place: 1, diff: state.diff, boss: true });
     } else {
       $('res-coins').innerHTML = `<span>${B.over === 'fish' ? 'โดนลูกปลาไฟฟ้าช็อต' : 'ปลาตะพัดยักษ์ไล่ทัน'} — หลบให้ดีแล้วลองใหม่!</span>`;
     }
