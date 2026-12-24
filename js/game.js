@@ -138,6 +138,7 @@
   const held = code => keys[code] || touchHeld.has(code);
   const pressed = new Set();
   window.addEventListener('keydown', e => {
+    if (e.target.closest && e.target.closest('input, textarea, select')) return;   // typing: spaces and arrows belong to the text box
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     if (e.repeat || document.hidden) return;   // a held key can repeat after switching back
     if (!held(e.code)) pressed.add(e.code);
@@ -4134,6 +4135,10 @@
   }
 
   PB.getRace = () => race; // debug hooks
+  // where the player is, for bug and error reports (js/report.js)
+  PB.where = () => ({ screen: state.screen, char: PB.CHARACTERS[state.charIdx] && PB.CHARACTERS[state.charIdx].id,
+    track: race && race.bossMode ? 'boss' : (PB.TRACKS[state.trackIdx] || {}).id, lap: race && race.player ? race.player.lap : undefined,
+    mode: !race ? undefined : race.tutorial ? 'tutorial' : race.bossMode ? 'boss' : race.ranked ? 'ranked' : race.online ? 'online' : 'solo' });
   PB.renderer = renderer;
 
   // ---------------- boot ----------------

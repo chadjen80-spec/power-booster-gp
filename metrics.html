@@ -32,6 +32,9 @@
   th { color: var(--dim); font-weight: 400; font-size: 12px; }
   textarea { width: 100%; min-height: 150px; background: #0d0720; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: inherit; font-size: 14px; }
   .foot { color: var(--dim); font-size: 12px; margin-top: 18px; }
+  .rep { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; overflow-wrap: anywhere; }
+  .rep p { margin: 4px 0; white-space: pre-wrap; } .rep small { color: var(--dim); font-size: 12px; } .rep > small { display: block; }
+  .rep summary { cursor: pointer; } .rep pre { white-space: pre-wrap; font-size: 12px; color: var(--dim); margin: 8px 0 0; }
   #out { display: none; }
 </style>
 </head>
@@ -61,6 +64,8 @@
     <h2>สรุปสำหรับ pitch (คัดลอกไปใช้ได้)</h2>
     <textarea id="summary" readonly></textarea>
     <div class="foot" id="foot"></div>
+    <h2>🐞 Bug ที่ผู้เล่นแจ้ง (30 วันล่าสุด)</h2><div id="bugs"></div>
+    <h2>Error ที่เกมจับได้เอง (30 วันล่าสุด)</h2><div id="errors"></div>
   </div>
 </main>
 <script>
@@ -85,9 +90,32 @@
       const body = await r.json();
       if (!r.ok) throw new Error(body.error || 'HTTP ' + r.status);
       render(body);
+      await renderReports(key);
       $('msg').textContent = '';
     } catch (err) { $('msg').textContent = 'โหลดไม่สำเร็จ: ' + err.message; }
   });
+
+  // ---------- bug reports and errors (reports.js) ----------
+  const TOPICS = { play: 'การแข่งหรือการควบคุม', slow: 'กระตุก ค้าง หรือเด้งออก', look: 'ภาพหรือเสียง', account: 'บัญชี เหรียญ หรือการเติมเงิน', other: 'เรื่องอื่น' };
+  const when = t => new Date(t).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
+  // "Android 14 • Chrome 131" out of a user agent
+  const device = ua => {
+    ua = ua || '';
+    const os = /Android [\d.]+/.exec(ua) || /iPhone|iPad|Windows|Mac OS X|Linux/.exec(ua);
+    const br = /(Edg|SamsungBrowser|Firefox|CriOS|Chrome)\/(\d+)/.exec(ua) || (/Version\/(\d+).*Safari/.test(ua) ? ['', 'Safari', /Version\/(\d+)/.exec(ua)[1]] : null);
+    return [os && os[0], br && br[1].replace('Edg', 'Edge').replace('CriOS', 'Chrome') + ' ' + br[2]].filter(Boolean).join(' • ');
+  };
+  const place = (w, ua, v) => { w = w || {}; return [w.screen, w.mode, w.track, w.lap ? 'รอบ ' + w.lap : '', w.char, w.fps ? w.fps + ' FPS' : '', w.quality && 'กราฟิก ' + w.quality,
+    w.w ? w.w + '×' + w.h : '', w.app ? 'แอป Android' : '', device(ua), v && 'เวอร์ชัน ' + v].filter(Boolean).map(esc).join(' • '); };
+  async function renderReports(key) {
+    const r = await fetch('/api/reports', { headers: { 'x-metrics-key': key } });
+    const b = await r.json();
+    if (!r.ok) { $('bugs').textContent = b.error || 'โหลดไม่สำเร็จ'; $('errors').textContent = ''; return; }
+    $('bugs').innerHTML = b.bugs.map(x => `<div class="rep"><b>${esc(TOPICS[x.topic] || x.topic)}</b> <small>${when(x.ts)}</small><p>${esc(x.text)}</p>
+      <small>${place(x.where, x.ua, x.v)}</small>${(x.errors || []).length ? `<small>Error ก่อนแจ้ง: ${x.errors.map(esc).join(' | ')}</small>` : ''}</div>`).join('') || '<p class="sub">ยังไม่มีคนแจ้ง</p>';
+    $('errors').innerHTML = b.errors.map(x => `<details class="rep"><summary><b>${esc(x.msg)}</b> <small>${x.kind === 'server' ? 'เซิร์ฟเวอร์' : fmt(x.who) + ' คน'} • ${fmt(x.n)} ครั้ง • ล่าสุด ${when(x.last)}</small></summary>
+      <small>${[x.at && esc(x.at), place(x.where, x.ua, x.v)].filter(Boolean).join(' • ')}</small><pre>${esc(x.stack || '')}</pre></details>`).join('') || '<p class="sub">ยังไม่มี error</p>';
+  }
 
   function render(b) {
     const m = b.m;

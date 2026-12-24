@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const supabase = require('./supabase');
+const reports = require('./reports');
 
 const env = process.env;
 const LOCAL_FILE = path.join(__dirname, 'events.local.jsonl');
@@ -39,7 +40,7 @@ async function load(fromIso) {
   let rows = [];
   if (supabase.enabled && !dbBroken) {
     for (let off = 0; ; off += 1000) {
-      const page = await supabase.rows(`events?select=ts,device,type,data,src&ts=gte.${encodeURIComponent(fromIso)}&src=neq.server&order=ts.asc`,   // 'server': the AI spending (aibudget.js)
+      const page = await supabase.rows(`events?select=ts,device,type,data,src&ts=gte.${encodeURIComponent(fromIso)}&src=in.(web,local)&order=ts.asc`,   // not the AI spending (aibudget.js) or bug reports (reports.js)
         { headers: { Range: `${off}-${off + 999}`, 'Range-Unit': 'items' } });
       rows.push(...page);
       if (page.length < 1000 || off > 400000) break;
@@ -245,6 +246,14 @@ exports.handle = async (req, res, url) => {
     }
     if (rows.length) await store(rows);
     send(res, 200, { ok: true });
+    return;
+  }
+  // bug reports and errors, for the same page and key
+  if (url === '/api/reports' && req.method === 'GET') {
+    if (!env.METRICS_KEY) { send(res, 503, { error: 'ยังไม่ได้ตั้ง METRICS_KEY บนเซิร์ฟเวอร์' }); return; }
+    if (!keyOk(req.headers['x-metrics-key'])) { send(res, 401, { error: 'รหัสไม่ถูกต้อง' }); return; }
+    try { send(res, 200, await reports.read(30)); }
+    catch (e) { console.warn('[reports]', e.message); send(res, 500, { error: 'อ่านรายงานไม่สำเร็จ' }); }
     return;
   }
   if (url === '/api/metrics' && req.method === 'GET') {

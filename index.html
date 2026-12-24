@@ -86,6 +86,7 @@
     <div class="row">
       <button class="btn ghost touch-only" id="btn-fullscreen">⛶ เต็มจอ</button>
       <button class="btn ghost hidden" id="btn-install">📲 ติดตั้งเป็นแอป</button>
+      <button class="btn ghost" data-bug>🐞 แจ้ง Bug</button>
     </div>
   </div>
   <div class="t-pop panel hidden" id="pop-howto">
@@ -518,6 +519,7 @@
     <button class="btn" id="btn-resume">เล่นต่อ</button>
     <button class="btn ghost" id="btn-restart">เริ่มใหม่</button>
     <button class="btn ghost" id="btn-quit">ออกไปเมนู</button>
+    <button class="btn ghost small" data-bug>🐞 แจ้ง Bug</button>
   </div>
 </section>
 
@@ -538,10 +540,35 @@
   </div>
 </section>
 
+<!-- ===== Report a bug (js/report.js) ===== -->
+<div id="bug" class="ai-track bug hidden" role="dialog" aria-modal="true" aria-labelledby="bug-title">
+  <div class="ai-box">
+    <h3 id="bug-title">🐞 แจ้ง Bug</h3>
+    <label class="field">เรื่องอะไร
+      <select id="bug-topic">
+        <option value="play">การแข่งหรือการควบคุม</option>
+        <option value="slow">กระตุก ค้าง หรือเด้งออก</option>
+        <option value="look">ภาพหรือเสียงผิดปกติ</option>
+        <option value="account">บัญชี เหรียญ หรือการเติมเงิน</option>
+        <option value="other">เรื่องอื่น</option>
+      </select></label>
+    <label class="field">เกิดอะไรขึ้น และทำอะไรอยู่ตอนนั้น
+      <textarea id="bug-text" maxlength="1000" rows="4" placeholder="เช่น แข่งด่านนีออนรอบ 2 กดดริฟต์แล้วตัวละครค้าง"></textarea></label>
+    <p class="ai-sub">ระบบจะแนบหน้าจอที่อยู่ ด่าน ขนาดจอ ความลื่น เบราว์เซอร์ และ error ล่าสุดให้เอง เราไม่ได้ตอบกลับทางนี้ จึงไม่ต้องใส่ชื่อ อีเมล หรือเลขบัตร</p>
+    <div id="bug-msg" class="ai-msg" aria-live="polite"></div>
+    <div class="row">
+      <button class="btn ghost" id="bug-close">ปิด</button>
+      <button class="btn" id="bug-send">ส่งรายงาน</button>
+    </div>
+  </div>
+</div>
+
 <div id="rotate"><div>📱↻</div><p>หมุนมือถือเป็นแนวนอนเพื่อเล่น</p></div>
 <div id="loading">กำลังโหลด...</div>
 <div id="toast"></div>
 
+<script src="js/config.js"></script>
+<script src="js/report.js"></script>   <!-- first: catches errors in everything after it -->
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/CopyShader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
@@ -552,7 +579,6 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/BufferGeometryUtils.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
-<script src="js/config.js"></script>
 <script src="js/ev.js"></script>
 <script src="js/fx.js"></script>
 <script src="js/optimize.js"></script>
