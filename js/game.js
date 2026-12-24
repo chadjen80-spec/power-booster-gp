@@ -735,7 +735,7 @@
       const d = document.createElement('div');
       d.className = 'char-card';
       d.innerHTML = `<img src="${portraits[c.id]}" alt=""><i class="mst-lv"></i><span>${c.name}</span>`;
-      d.addEventListener('click', () => { audio.sfx('select'); selectChar(i); });
+      d.addEventListener('click', () => { audio.sfx('select'); PB.profile.keepChar(c.id); selectChar(i); });
       grid.appendChild(d);
     });
   }
@@ -1152,7 +1152,7 @@
   // edit: change name/country later (from the 👤 screen); otherwise the first-time setup that ends in the tutorial
   function openOnboard(edit) {
     const p = PB.profile.current;
-    Object.assign(ob, { edit, char: p && p.char ? p.char : null, step: edit && p ? 2 : 1 });
+    Object.assign(ob, { edit, char: edit && p ? PB.CHARACTERS[state.charIdx].id : p && p.char ? p.char : null, step: edit && p ? 2 : 1 });
     goScreen('onboard');
   }
   const tutRewardOpen = () => {
@@ -1201,7 +1201,7 @@
     try {
       const p = await PB.profile.save({ name: $('ob-name').value, country: $('ob-country').value, char: ob.char });
       store.set('pb-name', p.name); $('on-name').value = p.name; $('rk-name').value = p.name;
-      if (ob.char) showcaseChar(ob.char);
+      if (ob.char) { PB.profile.keepChar(ob.char); showcaseChar(ob.char); }
       $('ob-msg').textContent = '';
       return p;
     } catch (e) {
@@ -4130,7 +4130,8 @@
     await artPortraits();
     buildCharGrid();
     buildTrackGrid();
-    setMenuModel(PB.shop.dress(PB.CHARACTERS[0], PB.shop.skin, PB.shop.outfit(PB.CHARACTERS[0].id)));
+    state.charIdx = Math.max(0, PB.profile.charIndex());   // the racer picked last time
+    setMenuModel(myDress(PB.CHARACTERS[state.charIdx]));
     $('loading').classList.add('hidden');
     requestAnimationFrame(loop);
     if (inviteCode) { state.mode = 'online'; goScreen('online'); $('on-code').value = inviteCode; connectAnd({ t: 'join', code: inviteCode }); }
@@ -4142,6 +4143,9 @@
       return;
     }
     await PB.profile.ready;
+    // signed in on a new device: the racer comes with the account's profile
+    const mine = PB.profile.charIndex();
+    if (mine >= 0 && mine !== state.charIdx && state.screen === 'title') { state.charIdx = mine; setMenuModel(myDress(PB.CHARACTERS[mine])); }
     if (!PB.profile.current && !inviteCode && state.screen === 'title') openOnboard(false);
   })();
 })();

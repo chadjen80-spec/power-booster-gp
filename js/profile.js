@@ -3,7 +3,7 @@
 // while the server has no profiles table yet, it is kept in this browser. Also pays the tutorial reward once.
 (function () {
   const PB = window.PB, R = PB.RULES, acc = PB.account;
-  const KEY = 'pb-profile', TUT_PAID = 'pb-tutorial-reward';
+  const KEY = 'pb-profile', CHAR_KEY = 'pb-char', TUT_PAID = 'pb-tutorial-reward';
   const local = {
     get() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } },
     set(p) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) { /* storage off */ } },
@@ -46,6 +46,16 @@
     prof.current = p || (prof.onServer ? null : local.get());
     changed();
   }
+  // the racer to start with: the last one picked in this browser, else the profile's; -1 = never picked one
+  prof.charIndex = () => {
+    let id = null;
+    try { id = localStorage.getItem(CHAR_KEY); } catch (e) { /* storage off */ }
+    const find = c => PB.CHARACTERS.findIndex(x => x.id === c);
+    const i = find(id);
+    return i >= 0 ? i : find((prof.current || local.get() || {}).char);
+  };
+  prof.keepChar = id => { try { localStorage.setItem(CHAR_KEY, id); } catch (e) { /* storage off */ } };
+
   // save a profile ({ name, country, char }); throws Error(message) when the server refuses it
   prof.save = async p => {
     const name = R.cleanProfileName(p.name);
