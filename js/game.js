@@ -3302,6 +3302,7 @@
     for (const r of race.racers) clearEmp(r);
     race.scene.remove(camera);
     race.scene.traverse(o => { if (o.geometry && o.geometry !== boxGeo) o.geometry.dispose(); });
+    PB.freeTextures(race.scene);
     post.u.uSpeed.value = 0; post.u.uFast.value = 0; post.u.uChroma.value = 0; post.u.uTintAmt.value = 0;
     PB.disposeTree(race.track.group);
     race = null;

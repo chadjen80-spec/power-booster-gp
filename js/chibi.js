@@ -2081,9 +2081,30 @@
     return out;
   };
 
+  // End of a race: give back the graphics memory of everything built for it (painted faces, decks, name tags, bone
+  // tables, the sun's shadow map). The Blender models' own textures stay loaded, as every race and the menu share them.
+  // Materials are left to the garbage collector: disposing them would make the next race compile its shaders again.
+  // Freeing a texture that is still used elsewhere is safe: three.js uploads it again when it is next drawn.
+  PB.freeTextures = function (scene) {
+    const shared = new Set(), found = new Set();
+    const collect = (root, into) => root.traverse(o => {
+      for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {
+        for (const k in m) if (m[k] && m[k].isTexture) into.add(m[k]);
+        for (const k in m.uniforms || {}) { const v = m.uniforms[k].value; if (v && v.isTexture) into.add(v); }
+        ((m.userData && m.userData.maps) || []).forEach(t => t && t.isTexture && into.add(t));   // the face frame not showing now
+      }
+    });
+    PB.CHARACTERS.forEach(c => { if (c._gltf) collect(c._gltf, shared); });
+    collect(scene, found);
+    if (scene.background && scene.background.isTexture) found.add(scene.background);
+    found.forEach(t => { if (!shared.has(t)) t.dispose(); });
+    scene.traverse(o => { if (o.skeleton) o.skeleton.dispose(); if (o.isLight && o.shadow) o.dispose(); });
+  };
+
   PB.disposeTree = function (obj) {
     obj.traverse(o => {
       if (o.geometry) o.geometry.dispose();
+      if (o.skeleton) o.skeleton.dispose();   // the bone table is a texture too
       if (o.material) {
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         mats.forEach(m => {

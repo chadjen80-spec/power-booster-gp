@@ -37,7 +37,9 @@ const PUBLIC = new Set(['index.html', 'css', 'js', 'icons', 'models', 'manifest.
 
 // ---------- static files ----------
 const server = http.createServer((req, res) => {
-  const url = decodeURIComponent(req.url.split('?')[0]);
+  let url;
+  try { url = decodeURIComponent(req.url.split('?')[0]); }
+  catch (e) { res.writeHead(400); res.end('Bad request'); return; }   // e.g. "/%": must not take the server down
   if (url.startsWith('/api/ranked/')) { ranked.handle(req, res, url); return; }
   if (url === '/api/profile' || url.startsWith('/api/profile/')) { profile.handle(req, res, url); return; }   // racer name, country (profile.js)
   if (/^\/api\/(save|shop|pass|race)(\/|$)/.test(url)) { economy.handle(req, res, url); return; }   // coins, skins, Pass
@@ -328,6 +330,8 @@ wss.on('connection', ws => {
     ws.chain = ws.chain.then(() => onMessage(ws, m)).catch(e => console.error('[ws]', m.t, e));
   });
   ws.on('close', () => { unqueue(ws); leave(ws); });
+  // a broken or oversized message: ws closes that socket itself; without a listener the error would end the process
+  ws.on('error', e => console.warn('[ws] socket error', e.message));
 });
 
 // how often a racer may use an item / an ultimate (ms); faster than this is not something the game can do
