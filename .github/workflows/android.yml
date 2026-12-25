@@ -38,20 +38,20 @@ jobs:
       - name: Create Android project
         run: bash scripts/setup-android.sh
 
-      # Android only installs an update over the old app when both are signed with the same key.
-      # Optional: save a debug keystore (base64) as the repository secret ANDROID_DEBUG_KEYSTORE_B64 and every
-      # build reuses it. Without the secret each build gets a fresh key, so uninstall the old app before updating.
-      - name: Signing key (optional secret)
+      # Android only installs an update over the old app when both are signed with the same key, so every build uses the
+      # one saved as the repository secret ANDROID_DEBUG_KEYSTORE_B64 (docs/ROLLBACK.md says where the file is kept).
+      - name: Signing key
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            mkdir -p ~/.android
-            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
-            echo "Using the saved signing key"
-          else
-            echo "No ANDROID_DEBUG_KEYSTORE_B64 secret: using a one-off key for this build"
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::No ANDROID_DEBUG_KEYSTORE_B64 secret: players could not install this APK over their app"
+            exit 1
           fi
+          # name the folder: on GitHub's machines Gradle otherwise looks elsewhere and quietly makes a key of its own
+          mkdir -p "$HOME/.android"
+          echo "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
 
       - name: Build APK
         working-directory: android
@@ -59,6 +59,13 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk ../PowerBoosterGP.apk
+
+      - name: Check the APK carries the usual key
+        env:
+          SIGNER: 8a56adfb24e7f0c27e3e98197f451b606a4844ecd1b6ce2957bb054b73ba9794   # certificate fingerprint, not a secret
+        run: |
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" verify --print-certs PowerBoosterGP.apk | tee certs.txt
+          grep -q "$SIGNER" certs.txt || { echo "::error::Signed with another key: it would not install over the old app"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
