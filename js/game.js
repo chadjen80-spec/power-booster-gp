@@ -314,15 +314,16 @@
   // the web version talks to the server it was loaded from; the Android app (served from its own files) uses PB.CONFIG.server
   const defaultServer = PB.isApp ? (PB.CONFIG.server || '') : location.protocol.startsWith('http') ? location.host : 'localhost:3000';
   $('on-server').value = store.get('pb-server') || defaultServer;
+  const serverAddr = () => $('on-server').value.trim() || defaultServer;   // an emptied box means the usual server
   $('on-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase(); });
   // shown when connecting takes more than a few seconds: a free-plan server that was asleep needs up to a minute
   const WAKING = 'กำลังปลุกเซิร์ฟเวอร์... อาจใช้เวลาถึง 1 นาที';
   async function connectAnd(msg) {
-    const name = $('on-name').value.trim() || 'Player', server = $('on-server').value.trim();
+    const name = $('on-name').value.trim() || 'Player', server = serverAddr();
     store.set('pb-name', name); store.set('pb-server', server);
     $('on-msg').textContent = 'กำลังเชื่อมต่อ...';
     try { await PB.net.connect(server, () => { $('on-msg').textContent = WAKING; }); }
-    catch (e) { $('on-msg').textContent = `เชื่อมต่อเซิร์ฟเวอร์ ${server} ไม่ได้ (เปิด server.js แล้วหรือยัง?)`; return; }
+    catch (e) { $('on-msg').textContent = `เชื่อมต่อเซิร์ฟเวอร์ ${server} ไม่ได้ เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง`; return; }
     PB.net.send(Object.assign({ name, ...myRacer(), tune: myTune() }, msg));
   }
   $('btn-create').addEventListener('click', () => connectAnd({ t: 'create', mode: 'friends' }));
@@ -336,7 +337,7 @@
   async function openRoomList() {
     clearInterval(roomTimer);
     $('btn-offline').classList.add('hidden');
-    const server = $('on-server').value.trim();
+    const server = serverAddr();
     if (!PB.net.connected()) {
       $('room-list').innerHTML = '<li class="empty">กำลังเชื่อมต่อ...</li>'; shownRooms = '';
       try { await PB.net.connect(server, () => { $('room-list').innerHTML = `<li class="empty">${WAKING}</li>`; shownRooms = ''; }); }
@@ -391,7 +392,7 @@
     const host = PB.net.isHost();
     $('lb-code').textContent = room.code;
     // "localhost" only works on the host's own machine, so point friends at the server's LAN address instead
-    const here = !PB.isApp && location.protocol.startsWith('http') ? location.host : $('on-server').value;
+    const here = !PB.isApp && location.protocol.startsWith('http') ? location.host : serverAddr();
     const local = /^(localhost|127\.)/.test(here);
     $('lb-url').textContent = local && room.lan && room.lan.length ? room.lan.join(' หรือ ') : here;
     const slots = room.players.map(p => {
@@ -422,7 +423,7 @@
   function inviteUrl(code) {
     const room = PB.net.room;
     let base;
-    if (PB.isApp || !location.protocol.startsWith('http')) base = 'https://' + $('on-server').value.trim().replace(/^\w+:\/\//, '').replace(/\/+$/, '');
+    if (PB.isApp || !location.protocol.startsWith('http')) base = 'https://' + serverAddr().replace(/^\w+:\/\//, '').replace(/\/+$/, '');
     else base = /^(localhost|127\.)/.test(location.host) && room && room.lan && room.lan.length ? `http://${room.lan[0]}` : location.origin;
     return `${base}/?room=${code}${PB.fpsOn ? '&fps' : ''}`;
   }
@@ -525,7 +526,7 @@
     store.set('pb-name', name); $('on-name').value = name;
     $('rk-msg').textContent = 'กำลังเชื่อมต่อ...';
     leaveOnline();
-    try { await PB.net.connect($('on-server').value.trim() || defaultServer, () => { $('rk-msg').textContent = WAKING; }); }
+    try { await PB.net.connect(serverAddr(), () => { $('rk-msg').textContent = WAKING; }); }
     catch (e) { $('rk-msg').textContent = 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้ง'; return; }
     const token = await acc.token();
     if (!token) { $('rk-msg').textContent = 'กรุณาเข้าสู่ระบบใหม่อีกครั้ง'; return; }
