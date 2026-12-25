@@ -344,7 +344,7 @@
     </div>
     <div class="row track-foot">
       <span class="race-info">3 รอบ (Laps) • 8 นักแข่ง</span>
-      <button class="btn ghost" data-go="char">◀ กลับ</button>
+      <button class="btn ghost" id="btn-track-back">◀ กลับ</button>
       <button class="btn big" id="btn-race">เริ่มแข่ง! 🏁</button>
     </div>
   </div>
@@ -417,6 +417,7 @@
     <div class="rooms-head"><span>ห้องที่เปิดอยู่</span><button class="chip" id="btn-rooms-refresh">↻ รีเฟรช</button></div>
     <ul id="room-list" class="room-list"><li class="empty">กำลังโหลด...</li></ul>
     <div class="join-row">
+    <button class="btn gold ai-lobby hidden" id="btn-ai-map">✨ สร้างแผนที่ด้วย AI<small>พิมพ์บอก แล้วแข่งกับบอทบนแผนที่ของคุณ</small></button>
       <input id="on-code" maxlength="4" placeholder="รหัสห้อง">
       <button class="btn" id="btn-join">เข้าห้อง</button>
     </div>

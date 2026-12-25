@@ -245,7 +245,7 @@
     if (name !== 'ranked' && rk.queued) leaveQueue();   // leaving the Ranked screen gives up the queue spot
     state.screen = name;
     if (name === 'title') { endRace(); show('scr-title'); setMenuModel(myDress(PB.CHARACTERS[state.charIdx])); checkSeason(); updatePassBadge(); }
-    if (name === 'char') { endRace(); show('scr-char'); openMastery(false); selectChar(state.charIdx); }
+    if (name === 'char') { trackFrom = 'char'; endRace(); show('scr-char'); openMastery(false); selectChar(state.charIdx); }
     if (name === 'track') { endRace(); show('scr-track'); }
     if (name === 'shop' || name === 'pass' || name === 'offer') metric('screen', { s: name });
     if (name === 'shop') { endRace(); show('scr-shop'); openShop(); }
@@ -1360,7 +1360,21 @@
   function syncAiTracks() { PB.TRACKS.length = BUILTIN_TRACKS; PB.TRACKS.push(...aiTracks); }
   syncAiTracks();
   let aiAvailable = false;
-  PB.account.ready.then(() => { aiAvailable = !!PB.account.config.aiTracks; if (state.screen === 'track') renderTrackCards(); });
+  PB.account.ready.then(() => {
+    aiAvailable = !!PB.account.config.aiTracks;
+    $('btn-ai-map').classList.toggle('hidden', !aiAvailable);   // not in the Android app or on a server without the AI
+    if (state.screen === 'track') renderTrackCards();
+  });
+  // the lobby's way to the designer and the maps made earlier; going back returns to the lobby
+  let trackFrom = 'char';
+  $('btn-ai-map').addEventListener('click', () => {
+    audio.init(); leaveOnline(); state.mode = 'solo'; goScreen('track'); trackFrom = 'online'; openAiDesigner();
+  });
+  $('btn-track-back').addEventListener('click', () => {
+    const to = trackFrom; trackFrom = 'char';
+    if (to === 'online') state.mode = 'online';
+    goScreen(to);
+  });
   function openAiDesigner() {
     $('ai-msg').classList.remove('busy');
     $('ai-msg').textContent = aiAvailable ? '' : 'เซิร์ฟเวอร์นี้ยังไม่เปิดระบบ AI ออกแบบด่าน';
