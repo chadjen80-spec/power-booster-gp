@@ -2153,11 +2153,10 @@
         this.turbo = Math.max(this.turbo, (0.5 + Math.min(this.airTime, 1.6) * 0.5) * this.mod('landTurbo')); stat(this, 'air');
         if (this.passive.landTurbo) this.passiveUsed();
       }
-      const drop = clamp(this.airTime, 0.3, 1.2);
       if (near(this)) race.particles.emit(18, { pos: this.pos.clone().add(new V3(0, 0.4, 0)), spread: 7, vel: new V3(0, 3, 0),
         color: 0xffffff, life: 0.5, size: [1.2, 0.3], drag: 3 });
       if (this.isPlayer) {
-        audio.sfx('land', { vol: 0.5 + 0.6 * drop });
+        audio.sfx('land');
         race.shake = Math.max(race.shake, 0.25);
         if (big && this.airTime > 1 + AIR_TIME_EPS) bigMsg('AIR BOOST!', true);
       }

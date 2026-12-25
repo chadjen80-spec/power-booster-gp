@@ -31,17 +31,17 @@
   };
 
   // a short swell in, then a fade: starting at full level would click
-  function envelope(t, dur, vol, attack) {
+  function envelope(t, dur, vol, attack, tail) {
     const g = A.ctx.createGain(), up = Math.min(attack || 0.006, dur * 0.5);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + up);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    g.gain.exponentialRampToValueAtTime(tail || 0.0001, t + dur);
     return g;
   }
-  // more: { to: node to play into (the master by default), at: seconds from now, attack }
+  // more: { to: node to play into (the master by default), at: seconds from now, attack, tail: level it fades to }
   A.beep = function (freq, dur, type, vol, slideTo, more) {
     if (!A.ctx) return;
-    const m = more || {}, t = A.ctx.currentTime + (m.at || 0), o = A.ctx.createOscillator(), g = envelope(t, dur, vol || 0.15, m.attack);
+    const m = more || {}, t = A.ctx.currentTime + (m.at || 0), o = A.ctx.createOscillator(), g = envelope(t, dur, vol || 0.15, m.attack, m.tail);
     o.type = type || 'square';
     o.frequency.setValueAtTime(freq, t);
     if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
@@ -56,7 +56,7 @@
     f.type = m.type || 'lowpass'; f.Q.value = m.q || 0.7;
     f.frequency.setValueAtTime(freq || 1200, t);
     f.frequency.exponentialRampToValueAtTime(m.end || 80, t + dur);
-    const g = envelope(t, dur, vol || 0.4, m.attack);
+    const g = envelope(t, dur, vol || 0.4, m.attack, m.tail);
     s.connect(f); f.connect(g); g.connect(m.to || A.master);
     s.start(t, Math.random()); s.stop(t + dur + 0.02);
   };
@@ -90,6 +90,11 @@
     const splash = (vol, at) => { noise(0.34, vol, 2600, 700, at, { type: 'bandpass', q: 0.6 }); noise(0.55, vol * 0.45, 5200, 2200, at, { type: 'highpass', attack: 0.05 }); };
     // a rush of air and water that opens up: every kind of extra thrust
     const surge = (dur, vol, top) => { noise(dur, vol, 350, top, 0, { type: 'bandpass', q: 0.8, attack: dur * 0.3 }); beep(62, dur * 0.8, 'sine', vol * 0.9, 118, 0, 0.05); };
+    // sounds players asked to keep as they were: their original numbers, less what the limiter adds
+    const original = play => {
+      const g = c.createGain(); g.gain.value = JET / 1.6; g.connect(to);
+      play({ to: g, attack: 0.001, tail: 0.001 });
+    };
     switch (name) {
       case 'count': beep(440, 0.28, 'triangle', 0.34); beep(880, 0.16, 'sine', 0.1); break;
       case 'go': beep(880, 0.7, 'triangle', 0.26); beep(1320, 0.5, 'sine', 0.1); surge(0.7, 0.2, 2200); break;
@@ -114,8 +119,8 @@
       case 'lap': beep(660, 0.16, 'triangle', 0.18); beep(990, 0.32, 'triangle', 0.18, 0, 0.13); break;
       case 'finish': [523, 659, 784, 1046].forEach((f, i) => { beep(f, i === 3 ? 0.8 : 0.32, 'triangle', 0.2, 0, i * 0.14); beep(f * 2, 0.25, 'sine', 0.05, 0, i * 0.14); }); break;
       case 'select': beep(760, 0.07, 'triangle', 0.2, 900); break;
-      case 'jump': noise(0.5, 0.34, 2400, 600, 0, { type: 'bandpass', q: 0.6 }); beep(170, 0.3, 'sine', 0.12, 330); break;
-      case 'land': beep(95, 0.24, 'sine', 0.44, 40); splash(0.32); break;
+      case 'jump': original(o => A.beep(300, 0.35, 'triangle', 0.14, 900, o)); break;
+      case 'land': original(o => { A.noise(0.18, 0.3, 900, o); A.beep(140, 0.12, 'sine', 0.2, 70, o); }); break;
       case 'fall': beep(620, 0.9, 'sine', 0.16, 110); noise(0.9, 0.14, 900, 260, 0, { type: 'bandpass', attack: 0.3 }); break;
     }
   };
