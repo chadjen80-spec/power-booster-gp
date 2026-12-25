@@ -1410,6 +1410,7 @@
       saveAiTracks(); syncAiTracks();
       state.trackIdx = BUILTIN_TRACKS;   // the new track, first of the AI ones
       renderTrackCards();
+      $('track-grid').scrollTop = 0;   // its card is at the top
       $('ai-track').classList.add('hidden');
       audio.sfx('finish');
       $('ai-prompt').value = '';
@@ -1431,8 +1432,10 @@
     make.innerHTML = '<div class="ai-spark">✨</div><h3>AI สร้างด่าน</h3><div class="th">พิมพ์บอก แล้ว AI ออกแบบให้</div>';
     make.addEventListener('click', () => { audio.sfx('select'); openAiDesigner(); });
     grid.appendChild(make);
-    PB.TRACKS.forEach((t, i) => {
-      const d = document.createElement('div');
+    // the player's AI tracks come first (newest on top), then the built-in ones; i stays the index in PB.TRACKS
+    const order = [...PB.TRACKS.keys()];
+    [...order.slice(BUILTIN_TRACKS), ...order.slice(0, BUILTIN_TRACKS)].forEach(i => {
+      const t = PB.TRACKS[i], d = document.createElement('div');
       d.className = 'track-card' + (i === state.trackIdx ? ' sel' : '');
       const cv = document.createElement('canvas'); cv.width = 280; cv.height = 200;
       const pts = PB.trackPreview(t, 200);

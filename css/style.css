@@ -130,7 +130,13 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #070614; c
 .on-adv { font-size: 13px; opacity: .8; }
 .on-adv summary { cursor: pointer; }
 @media (max-height: 500px) {
-  .rooms-panel { gap: 8px; }
+  /* a phone on its side: keep the bot and friends buttons above the Back bar without scrolling */
+  .rooms-panel { gap: 6px; }
+  .rooms-panel h2 { font-size: 17px; line-height: 1.2; }
+  .rooms-panel > .field { display: flex; flex-direction: row; align-items: center; gap: 10px; white-space: nowrap; }
+  .rooms-panel > .field input { flex: 1; min-width: 0; margin: 0; padding: 5px 12px; }
+  .rooms-panel .room-list { min-height: 34px; }
+  .rooms-panel .room-list li.empty { padding: 4px 12px; }
   .create-row .btn.big { font-size: 16px; padding: 8px 10px; }
   .btn.ai-lobby { font-size: 15px; padding: 6px 10px; }
   .room-list { max-height: 28vh; }
