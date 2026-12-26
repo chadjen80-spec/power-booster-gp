@@ -145,6 +145,17 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #070614; c
 .lb-settings label { display: flex; align-items: center; gap: 8px; }
 .lb-settings select:disabled { opacity: .7; }
 .lb-wait { color: var(--cyan); }
+.lb-watchers { font-size: 14px; opacity: .85; }
+.room-btns { display: flex; gap: 8px; flex-shrink: 0; }
+/* Observe: the bar under the race; the driving controls are gone and the standings can be clicked */
+.watch-bar { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: 999px; background: rgba(8,6,28,0.78); border: 1px solid var(--line); pointer-events: auto; white-space: nowrap; }
+.watch-who { display: flex; flex-direction: column; align-items: center; width: 150px; line-height: 1.25; }
+.watch-who small { font-size: 11px; opacity: .7; }
+.watch-who b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--gold); }
+body.watching #touch-ui > :not(#t-pause) { display: none; }
+body.watching #hud-standings { pointer-events: auto; }
+body.watching #hud-standings li { cursor: pointer; }
 
 .char-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .char-card { position: relative; border-radius: 12px; overflow: hidden; cursor: pointer; aspect-ratio: 1;
@@ -385,7 +396,11 @@ body.touch .ult-art { height: 60vh; }
 @media (max-width: 760px) { .tut { width: 70vw; padding: 8px 12px 10px; } .tut-title { font-size: 16px; } .tut-text { font-size: 13px; } }
 /* phones held sideways: six menu entries must fit between the logo and the bottom edge */
 @media (max-height: 520px) {
-  #scr-title .t-menu { top: calc(62px + env(safe-area-inset-top)); bottom: calc(8px + env(safe-area-inset-bottom)); transform: none; gap: 5px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+  /* the play buttons sit in the bottom-left corner, by the left thumb; the padding leaves room for their glow */
+  #scr-title .t-menu { top: auto; bottom: calc(4px + env(safe-area-inset-bottom)); left: calc(4vw - 14px + env(safe-area-inset-left)); transform: none;
+    width: calc(min(280px, 40vw) + 28px); max-height: calc(100% - 66px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding: 8px 14px 10px;
+    gap: 6px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+  #scr-title .t-menu > * { flex-shrink: 0; }
   #scr-title .t-label { display: none; }
   #scr-title .t-menu .btn.big { padding: 6px 18px; font-size: 15px; }
   #scr-title .t-menu .btn.big.tut-btn small { display: none; }

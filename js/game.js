@@ -362,14 +362,15 @@
     // only redraw when something changed, so a tap on a room's button is never lost to a redraw
     const html = list.length ? list.map(r => {
       const t = PB.TRACKS[r.track];
-      return `<li><div><b>ห้องของ ${esc(r.name)}</b><small>${t ? esc(t.th || t.name) : ''} • ${r.n}/8 คน${r.racing ? ' • กำลังแข่ง' : ''}</small></div>` +
-        `<button class="btn small" data-room="${esc(r.code)}"${r.racing || r.n >= 8 ? ' disabled' : ''}>เข้า</button></li>`;
+      return `<li><div><b>ห้องของ ${esc(r.name)}</b><small>${t ? esc(t.th || t.name) : ''} • ${r.n}/8 คน${r.w ? ` • 👁 ${r.w}` : ''}${r.racing ? ' • กำลังแข่ง' : ''}</small></div>` +
+        `<span class="room-btns"><button class="btn ghost small" data-watch="${esc(r.code)}"${r.watch === false ? ' disabled' : ''}>👁 ดู</button>` +
+        `<button class="btn small" data-room="${esc(r.code)}"${r.racing || r.n >= 8 ? ' disabled' : ''}>เข้า</button></span></li>`;
     }).join('') : '<li class="empty">ยังไม่มีห้องที่เปิดอยู่ สร้างห้องใหม่ได้เลย!</li>';
     if (html !== shownRooms) $('room-list').innerHTML = shownRooms = html;
   });
   $('room-list').addEventListener('click', e => {
-    const b = e.target.closest('[data-room]');
-    if (b && !b.disabled) connectAnd({ t: 'join', code: b.dataset.room });
+    const b = e.target.closest('[data-room], [data-watch]');
+    if (b && !b.disabled) connectAnd(b.dataset.watch ? { t: 'join', code: b.dataset.watch, watch: true } : { t: 'join', code: b.dataset.room });
   });
   $('btn-join').addEventListener('click', () => {
     const code = $('on-code').value.trim();
@@ -383,6 +384,27 @@
   $('lb-items').addEventListener('change', sendSettings);
   $('lb-diff').addEventListener('change', sendSettings);
   $('lb-start').addEventListener('click', () => PB.net.send({ t: 'start' }));
+  // Observe: watch the race instead of racing in it (server.js 'watch'); during a race it brings a watcher back to it
+  const amWatching = () => !!PB.net.room && (PB.net.room.watchers || []).some(p => p.id === PB.net.id);
+  $('lb-watch').addEventListener('click', () => {
+    audio.sfx('select'); $('on-msg').textContent = '';
+    PB.net.send({ t: 'watch', on: PB.net.room.racing || !amWatching() });
+  });
+  // while watching: whose race is on screen, and the way out (functions by startWatching below)
+  $('watch-prev').addEventListener('click', () => watchNext(-1));
+  $('watch-next').addEventListener('click', () => watchNext(1));
+  $('hud-standings').addEventListener('click', e => {
+    const li = e.target.closest('li');
+    if (li && race && race.watch) watchRacer(race.racers.find(r => r.netId === li.dataset.id));
+  });
+  $('watch-exit').addEventListener('click', () => {
+    if (!race || !race.watch) return;
+    if (!PB.net.isHost()) { goScreen('lobby'); return; }
+    // the host drives the bots, so leaving the race ends it for the room
+    if (endAsked > performance.now()) { PB.net.send({ t: 'end' }); return; }
+    endAsked = performance.now() + 4000; showWatched();
+    setTimeout(() => { if (race && race.watch) showWatched(); }, 4100);
+  });
   $('lb-char').addEventListener('click', () => goScreen('char'));
   $('lb-leave').addEventListener('click', () => { leaveOnline(); goScreen('online'); });
 
@@ -408,6 +430,12 @@
     $('lb-track').disabled = $('lb-diff').disabled = $('lb-items').disabled = !host;
     $('lb-start').classList.toggle('hidden', !host);
     $('lb-start').disabled = room.racing;
+    const watch = amWatching(), seats = room.watchers || [];
+    $('lb-watch').textContent = !watch ? '👁 ดูการแข่ง' : room.racing ? '👁 ดูการแข่งตอนนี้' : '🏁 กลับมาลงแข่ง';
+    $('lb-watch').disabled = room.racing && !watch;
+    $('lb-char').classList.toggle('hidden', watch);
+    $('lb-watchers').classList.toggle('hidden', !seats.length);
+    $('lb-watchers').textContent = '👁 ผู้ชม: ' + seats.map(p => (p.id === room.host ? '👑 ' : '') + p.name + (p.id === PB.net.id ? ' (คุณ)' : '')).join(', ');
     $('lb-wait').textContent = (state.tuneRefused ? '⚠ เซิร์ฟเวอร์ไม่รับค่าสถานะที่ปรับ จะแข่งด้วยค่ามาตรฐาน • ' : '') + (room.racing ? 'ห้องนี้กำลังแข่งอยู่... รอหัวห้องพากลับล็อบบี้' : host ? 'คุณเป็นหัวห้อง เลือกด่านแล้วกดเริ่มแข่งได้เลย' : 'รอหัวห้องกดเริ่มแข่ง...');
   }
 
@@ -583,17 +611,26 @@
   net.on('tuneRefused', () => { state.tuneRefused = true; if (state.screen === 'lobby') renderLobby(); });
   net.on('error', m => {
     if (state.screen === 'ranked') { rk.queued = false; $('rk-msg').textContent = m.msg; renderRanked(); }
-    else $('on-msg').textContent = m.msg;
+    else if (state.screen === 'lobby') $('lb-wait').textContent = m.msg;
+    else {
+      $('on-msg').textContent = m.msg;
+      if (m.watch) {   // full or already racing: a seat to watch from instead
+        const b = document.createElement('button');
+        b.className = 'btn small'; b.textContent = '👁 เข้าดูแทน';
+        b.addEventListener('click', () => connectAnd({ t: 'join', code: m.watch, watch: true }));
+        $('on-msg').append(' ', b);
+      }
+    }
   });
   net.on('start', m => {
     state.trackIdx = m.track; state.diff = m.diff; state.items = m.items !== false;
     togglePause(false);
     $('scr-results').classList.remove('show');
     rk.queued = false; rk.result = null;
-    startRace(m.grid);
+    startRace(m.grid, { elapsed: m.elapsed });
     if (m.race) race.id = m.race;
     race.ranked = !!m.ranked;
-    metric('race_start', { mode: race.ranked ? 'ranked' : 'online', char: race.player.def.id });
+    if (!race.watch) metric('race_start', { mode: race.ranked ? 'ranked' : 'online', char: race.player.def.id });
   });
   net.on('lobby', () => { if (state.mode === 'online') goScreen('lobby'); });
   net.on('state', m => {
@@ -610,6 +647,8 @@
         const timerRestarted = pk.rt > (prev?.rt ?? r.respawnT);
         pk.respawned = pk.a !== 2 && (wasFalling || timerRestarted || prev?.respawned === true);
         pk.controller = m.from || r.netId;
+        // a watcher who came in mid-race: this racer goes straight from the grid to where it is now
+        if (race.late && !r.placed && Number.isInteger(pk.i)) { r.placed = true; r.idx = pk.i; pk.respawned = true; }
         pk.at = now; pk.pending = true; r.net = pk;
       }
     }
@@ -657,6 +696,7 @@
       bigMsg(`${r.name} ออกจากเกม`, true);
     }
     takeOverBots(m.id);
+    if (race.watch) showWatched();   // the way out reads differently for the host
   });
   // A host change can transfer existing bots as well as the departing racer.
   function takeOverBots(departedId) {
@@ -709,7 +749,8 @@
   net.on('disconnect', () => {
     const lost = PB.net.restarting ? 'เซิร์ฟเวอร์กำลังรีสตาร์ต ห้องนี้ปิดแล้ว เข้าใหม่ได้ในอีกสักครู่' : 'หลุดจากเซิร์ฟเวอร์';
     if (rk.queued) { rk.queued = false; $('rk-msg').textContent = lost; renderRanked(); }
-    if (race && race.online) {
+    if (race && race.online && race.watch) { goScreen('online'); $('on-msg').textContent = lost; }   // nothing left to watch
+    else if (race && race.online) {
       // finish the race offline: everyone else becomes a local bot (a Ranked race the server never finished earns no RP)
       race.online = false;
       race.racers.forEach(r => { if (r.ctrl === 'remote') r.ctrl = 'bot'; });
@@ -2146,8 +2187,10 @@
 
     aiFactor() {
       if (this.isPlayer) return 0.95;
-      const p = race.player;
+      // the bots keep near the player; with only watchers here, near the leading real racer (if any)
+      const p = race.watch ? leadingHuman() : race.player;
       let f = this.skill;
+      if (!p) return f;
       const lapsBehind = (p.progressTotal() - this.progressTotal()) / race.track.N;
       const rb = DIFFICULTY[state.diff].rubber;
       if (!p.finished) f += lapsBehind > 0 ? Math.min(rb, lapsBehind * 0.5) : Math.max(-rb, lapsBehind * 0.4);
@@ -3319,8 +3362,14 @@
       race.racers.push(r);
     });
     race.player = race.racers.find(r => r.isPlayer);
+    // Observe: nobody here is ours. race.player is then the racer being watched: the camera, HUD and sound follow it
+    race.watch = race.online && !race.player;
+    if (race.watch) race.player = race.racers.find(r => r.ctrl === 'remote') || race.racers[0];
+    else race.player.gauge = 50;
     ultArt(race.player.def);   // the player's cut-in picture, fetched now so it shows at once
-    race.player.gauge = 50;
+    document.body.classList.toggle('watching', race.watch);
+    $('watch-bar').classList.toggle('hidden', !race.watch);
+    if (race.watch) startWatching(opts.elapsed);
     if (opts.boss) setupBoss();
 
     // item boxes (none when items are switched off; the Boss Stage always has its shields and turbos)
@@ -3358,7 +3407,8 @@
     $('tut').classList.add('hidden'); $('tut-done').classList.add('hidden'); tut.i = -1;
     // a cut-in still playing belongs to this race: stop it, or it replays when the HUD shows again
     stopUltArt(); hudCache.artId = null;
-    document.body.classList.remove('boss-mode');
+    document.body.classList.remove('boss-mode', 'watching');
+    $('watch-bar').classList.add('hidden');
     audio.stopEngine();
     if (race.hz) { race.hz.dispose(); race.hz = null; }
     race.lines.dispose();
@@ -3383,6 +3433,51 @@
     if (audio.ctx && !race.online) race.paused ? audio.ctx.suspend() : audio.ctx.resume();
   }
 
+  // ---------------- Observe: watching an online race ----------------
+  const leadingHuman = () => race.racers.filter(r => r.ctrl === 'remote' && !r.finished).sort((a, b) => b.progressTotal() - a.progressTotal())[0];
+  const WATCH_QUIET = 30;   // seconds without a word from a player before the watchers stop waiting for them
+  // elapsed: seconds since GO when the race was already on (negative while it still counts down); undefined from the grid
+  function startWatching(elapsed) {
+    race.start.state = 'done';   // no perfect start to press for
+    race.watchFrom = 0;
+    if (Number.isFinite(elapsed)) {
+      race.late = true;
+      if (elapsed < 0) race.cd = Math.min(GRID_CD, GO_AT - elapsed);
+      else { race.phase = 'race'; race.time = race.watchFrom = elapsed; race.track.startLights.forEach(l => l.material.color.setHex(0x30ff50)); }
+    }
+    endAsked = 0;
+    showWatched();
+  }
+  let endAsked = 0;   // the host ends the race for everyone, so that button wants a second tap
+  function showWatched() {
+    $('watch-name').textContent = race.player.name;
+    $('watch-exit').textContent = !PB.net.isHost() ? 'ออกจากการดู' : endAsked > performance.now() ? 'แตะอีกครั้งเพื่อจบ' : 'จบการแข่ง (ทุกคน)';
+  }
+  function watchRacer(r) {
+    if (!race || !race.watch || !r || r === race.player) return;
+    race.player = r;
+    race.standingsT = 0;
+    snapCamera();
+    showWatched();
+  }
+  function watchNext(step) {
+    if (!race || !race.watch) return;
+    const list = sortedRacers(), n = list.length;
+    watchRacer(list[(list.indexOf(race.player) + step + n) % n]);
+    audio.sfx('select');
+  }
+  // over once every real racer has finished or gone quiet; a race of bots only, once they all have
+  function updateWatching() {
+    if (hit('ArrowLeft', 'KeyA')) watchNext(-1);
+    if (hit('ArrowRight', 'KeyD')) watchNext(1);
+    if (race.phase !== 'race') return;
+    const humans = race.racers.filter(r => r.ctrl === 'remote'), now = performance.now();
+    const quiet = r => (r.net ? (now - r.net.at) / 1000 : race.time - race.watchFrom) > WATCH_QUIET;
+    if (!(humans.length ? humans.every(r => r.finished || quiet(r)) : race.racers.every(r => r.finished))) return;
+    const first = race.racers.filter(r => r.finished).sort((a, b) => a.finishTime - b.finishTime)[0];
+    if (first) { watchRacer(first); audio.sfx('finish'); bigMsg(`🏆 ${first.name} ชนะ!`, true); }
+    race.phase = 'finished'; race.finishT = 4;
+  }
   function onPlayerFinish() {
     if (race.bossMode && race.boss.over) return;
     if (race.bossMode) { audio.sfx('finish'); bigMsg('GOAL! 🏁', true); race.phase = 'finished'; race.finishT = 3; return; }
@@ -3402,6 +3497,17 @@
     race.phase = 'done';
     const p = race.player;
     if (race.bossMode) { showBossResults(); return; }
+    if (race.watch) {   // a watcher earns nothing: just the table
+      $('res-title').textContent = '🏁 ผลการแข่งขัน';
+      renderResults();
+      $('res-pass').innerHTML = ''; $('res-coins').innerHTML = '<span>👁 คุณดูการแข่งรอบนี้ ผู้ชมไม่ได้รับเหรียญหรือ XP</span>';
+      $('btn-again').textContent = PB.net.isHost() ? 'กลับล็อบบี้ (ทุกคน)' : 'กลับล็อบบี้';
+      $('btn-tracks').classList.add('hidden'); $('btn-chars').classList.add('hidden');
+      renderRankedResult();
+      $('scr-results').classList.add('show');
+      audio.stopEngine();
+      return;
+    }
     $('res-title').textContent = p.place === 1 ? '🏆 ชนะเลิศ! 🏆' : `จบอันดับที่ ${p.place}`;
     renderResults();
     const online = race.online;
@@ -3903,7 +4009,7 @@
       slot.classList.remove('rolling');
       const it = p.item ? ITEMS[p.item] : null;
       showItemIcon(slot, p.item);
-      setText('hud-item-name', it ? it.name + (vin.touch ? '' : ' [E]') : '');
+      setText('hud-item-name', it ? it.name + (vin.touch || race.watch ? '' : ' [E]') : '');
     }
     // the slot only appears while an item is rolling or in hand; the touch button dims when there's nothing to use
     const holding = p.rolling > 0 || !!p.item;
@@ -3956,12 +4062,12 @@
         : ult && p.ult >= 100 ? 'MAX BOOST!! → ★ Lv.4' : 'MAX BOOST!!');
       setText('hud-boost-count', String(Math.ceil(p.stageTimer)));
     } else {
-      setText('hud-boost-state', p.gauge >= 100 ? (vin.touch ? 'พร้อมแล้ว! กด BOOST' : 'พร้อมแล้ว! กด SHIFT')
+      setText('hud-boost-state', race.watch ? `ชาร์จ ${Math.floor(p.gauge)}%` : p.gauge >= 100 ? (vin.touch ? 'พร้อมแล้ว! กด BOOST' : 'พร้อมแล้ว! กด SHIFT')
         : p.gauge >= BOOST_MIN ? `ชาร์จ ${Math.floor(p.gauge)}% • กดได้ (Lv.1)` : `ชาร์จพลัง ${Math.floor(p.gauge)}%`);
       setText('hud-boost-count', '');
     }
 
-    $('wrong-way').classList.toggle('hidden', p.wrongTime < 1.2);
+    $('wrong-way').classList.toggle('hidden', race.watch || p.wrongTime < 1.2);
 
     // standings (throttled)
     race.standingsT -= dt;
@@ -3970,7 +4076,8 @@
       const lis = $('hud-standings').children;
       sortedRacers().forEach((r, i) => {
         const li = lis[i];
-        li.className = r.isPlayer ? 'me' : '';
+        li.className = r === p ? 'me' : '';
+        li.dataset.id = r.netId;
         li.children[0].textContent = i + 1;
         li.children[1].style.background = '#' + r.def.hair.toString(16).padStart(6, '0');
         li.children[2].textContent = r.name + (r.finished ? ' 🏁' : '');
@@ -4115,6 +4222,7 @@
     if (hit('Escape', 'KeyP')) togglePause();
     if (race.paused && !race.online) { pressed.clear(); renderScene(race.scene); return; }
     if (race.paused) pressed.clear();   // online: the race runs on behind the menu, but ignore race keys
+    if (race.watch) updateWatching();
 
     let raceDt = dt;
     race.time += race.phase === 'countdown' ? 0 : dt;
@@ -4127,7 +4235,7 @@
       const go = untilGo <= START_EPS;
       if (now2 !== before && now2 >= 1 && now2 <= 3) { bigMsg(String(now2), true); audio.sfx('count'); }
       // reminder under the count (not in a false start, which has its own message)
-      $('start-tip').classList.toggle('hidden', race.start.state === 'early');
+      $('start-tip').classList.toggle('hidden', race.watch || race.start.state === 'early');
       // start lights: one more red per count, all green on GO
       const reds = now2 <= 3 ? 4 - Math.max(now2, 1) : 0;
       race.track.startLights.forEach((l, k) => l.material.color.setHex(go ? 0x30ff50 : k < reds && k < 3 ? 0xff2a2a : 0x2a0808));
@@ -4206,7 +4314,7 @@
   // where the player is, for bug and error reports (js/report.js)
   PB.where = () => ({ screen: state.screen, char: PB.CHARACTERS[state.charIdx] && PB.CHARACTERS[state.charIdx].id,
     track: race && race.bossMode ? 'boss' : (PB.TRACKS[state.trackIdx] || {}).id, lap: race && race.player ? race.player.lap : undefined,
-    mode: !race ? undefined : race.tutorial ? 'tutorial' : race.bossMode ? 'boss' : race.ranked ? 'ranked' : race.online ? 'online' : 'solo' });
+    mode: !race ? undefined : race.tutorial ? 'tutorial' : race.bossMode ? 'boss' : race.ranked ? 'ranked' : race.watch ? 'watch' : race.online ? 'online' : 'solo' });
   PB.renderer = renderer;
 
   // ---------------- boot ----------------

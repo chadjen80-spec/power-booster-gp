@@ -80,24 +80,31 @@ function makeCode() {
   return c;
 }
 const send = (ws, msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
+// everyone in a room: the racers (room.players) and those who only watch (room.watchers, "Observe").
+// A watcher takes no place on the grid; the room's host may be one, and still drives the bots.
+const MAX_WATCHERS = 8;
+const members = room => room.players.concat(room.watchers || []);
+const watching = (room, ws) => (room.watchers || []).some(p => p.ws === ws);
 function broadcast(room, msg, except) {
   const s = JSON.stringify(msg);
-  for (const p of room.players) if (p.ws !== except && p.ws.readyState === 1) p.ws.send(s);
+  for (const p of members(room)) if (p.ws !== except && p.ws.readyState === 1) p.ws.send(s);
 }
 // addresses friends on the same Wi-Fi/LAN can open
 const LAN = Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => `${a.address}:${PORT}`);
 
 function roomInfo(room) {
   return { t: 'room', code: room.code, host: room.host, racing: room.racing, track: room.track, diff: room.diff, items: room.items !== false, lan: LAN,
-    mode: room.mode || null,
+    mode: room.mode || null, watchers: (room.watchers || []).map(p => ({ id: p.id, name: p.name })),
     players: room.players.map(p => ({ id: p.id, name: p.name, char: p.char, skin: p.skin, outfit: p.outfit || '', ml: p.ml || 0, tune: room.ranked ? null : p.tune || null }))
       .concat((room.fakes || []).map(f => ({ id: f.id, name: f.name, char: f.char, skin: f.skin, outfit: f.outfit || '', tune: null }))) };
 }
 // the rooms anyone may join from the room list: waiting for friends, not private, not Ranked
 function roomList() {
-  return [...rooms.values()].filter(r => r.public && !r.ranked && r.players.length < MAX_PLAYERS).slice(0, 30).map(r => {
-    const host = r.players.find(p => p.id === r.host);
-    return { code: r.code, name: host ? host.name : '', n: r.players.length + (r.fakes ? r.fakes.length : 0), track: r.track, racing: r.racing };
+  // a full room stays listed: it can still be watched
+  return [...rooms.values()].filter(r => r.public && !r.ranked).slice(0, 30).map(r => {
+    const host = members(r).find(p => p.id === r.host), w = (r.watchers || []).length;
+    return { code: r.code, name: host ? host.name : '', n: r.players.length + (r.fakes ? r.fakes.length : 0), track: r.track, racing: r.racing,
+      w, watch: w < MAX_WATCHERS };
   });
 }
 function cleanName(n) { return String(n || '').replace(/[<>&"]/g, '').trim().slice(0, 14) || 'Player'; }
@@ -165,13 +172,15 @@ function leave(ws) {
   if (!room) return;
   ws.room = null;
   room.players = room.players.filter(p => p.ws !== ws);
+  if (room.watchers) room.watchers = room.watchers.filter(p => p.ws !== ws);
   if (room.ranked && room.ranked.players[ws.id]) {   // leaving a ranked race counts as not finishing
     const p = room.ranked.players[ws.id];
     if (!p.finished && !p.out) p.out = 'left';
     checkRanked(room);
   }
-  if (!room.players.length) { rooms.delete(room.code); return; }
-  if (room.host === ws.id) room.host = room.players[0].id;   // host migration
+  const left = members(room);
+  if (!left.length) { rooms.delete(room.code); return; }
+  if (room.host === ws.id) room.host = left[0].id;   // host migration: a racer if there is one, else a watcher
   broadcast(room, { t: 'left', id: ws.id, host: room.host });
   broadcast(room, roomInfo(room));
 }
@@ -195,14 +204,23 @@ function startRace(room) {
   const startAt = Date.now() + RULES.COUNTDOWN_MS;
   room.guard = new RaceGuard(room.track, grid.map(g => ({ id: g.id, stats: g.tune || CHAR_STATS[g.char] || { speed: 5 } })), startAt);
   if (room.ranked) room.ranked.start = startAt;
-  for (const p of room.players) { p.raceChar = p.char; p.ws.raceStats = null; p.ws.events = {}; }
-  broadcast(room, { t: 'start', race: room.raceId, track: room.track, diff: room.diff, items: room.items !== false, grid, host: room.host, ranked: !!room.ranked });
+  for (const p of members(room)) { p.raceChar = p.char; p.ws.raceStats = null; p.ws.events = {}; }
+  room.startAt = startAt;
+  room.startMsg = { t: 'start', race: room.raceId, track: room.track, diff: room.diff, items: room.items !== false, grid, host: room.host, ranked: !!room.ranked };
+  broadcast(room, room.startMsg);
   broadcast(room, roomInfo(room));
+}
+// a watcher who comes in while the race is on gets its start with the time already raced (negative: still counting down).
+// Racers whose player has left since are bots by now.
+function sendRace(room, ws) {
+  if (!room.racing || !room.startMsg) return;
+  const grid = room.startMsg.grid.map(e => (e.bot || room.players.some(p => p.id === e.id) ? e : Object.assign({}, e, { bot: true })));
+  send(ws, Object.assign({}, room.startMsg, { grid, host: room.host, elapsed: (Date.now() - room.startAt) / 1000 }));
 }
 
 // the racers a socket may report: its own, and the host also the bots and players who left mid-race (the host drives them)
 function mayReport(room, ws, id) {
-  if (id === ws.id) return true;
+  if (id === ws.id) return !watching(room, ws);
   return room.host === ws.id && (/^bot\d+$/.test(id) || (!room.ranked && !room.players.some(p => p.id === id)));
 }
 
@@ -377,23 +395,46 @@ async function onMessage(ws, m) {
       const player = await newPlayer(ws, m);
       const r = rooms.get(code);
       if (!r || r.ranked) { send(ws, { t: 'error', msg: 'ไม่พบห้องนี้' }); return; }
-      if (r.players.length >= MAX_PLAYERS) { send(ws, { t: 'error', msg: 'ห้องเต็มแล้ว (8 คน)' }); return; }
-      if (r.racing) { send(ws, { t: 'error', msg: 'ห้องนี้กำลังแข่งอยู่ รอจบรอบก่อน' }); return; }
+      const watch = m.watch === true, seats = (r.watchers || []).length < MAX_WATCHERS;
+      if (watch && !seats) { send(ws, { t: 'error', msg: `ที่นั่งผู้ชมเต็มแล้ว (${MAX_WATCHERS} คน)` }); return; }
+      // no place in the race: the player is offered a seat to watch instead (watch: the room's code)
+      if (!watch && r.players.length >= MAX_PLAYERS) { send(ws, { t: 'error', msg: 'ห้องเต็มแล้ว (8 คน)', watch: seats ? r.code : undefined }); return; }
+      if (!watch && r.racing) { send(ws, { t: 'error', msg: 'ห้องนี้กำลังแข่งอยู่ รอจบรอบก่อน', watch: seats ? r.code : undefined }); return; }
       unqueue(ws);
       leave(ws);
       if (!rooms.has(r.code)) { send(ws, { t: 'error', msg: 'ไม่พบห้องนี้' }); return; }   // it closed while we waited
-      lobbyBots.makeSpace(r);   // a lobby bot gives up its place to a real player
-      r.players.push(player);
+      if (watch) (r.watchers || (r.watchers = [])).push(player);
+      else {
+        lobbyBots.makeSpace(r);   // a lobby bot gives up its place to a real player
+        r.players.push(player);
+      }
       ws.room = r;
       send(ws, { t: 'welcome', you: ws.id });
       broadcast(r, roomInfo(r));
+      if (watch) sendRace(r, ws);
+      break;
+    }
+    // Observe: between races a member of the room may stop racing and only watch, or take a place again.
+    // While a race is on, a watcher back in the lobby asks for it again this way.
+    case 'watch': {
+      if (!room || room.ranked) return;
+      const isWatching = watching(room, ws);
+      if (room.racing) { if (isWatching && m.on === true) sendRace(room, ws); return; }
+      if ((m.on === true) === isWatching) return;
+      const from = isWatching ? room.watchers : room.players, me = from.find(p => p.ws === ws);
+      if (!me) return;
+      if (isWatching && room.players.length >= MAX_PLAYERS) { send(ws, { t: 'error', msg: 'ห้องเต็มแล้ว (8 คน)' }); return; }
+      if (!isWatching && (room.watchers || []).length >= MAX_WATCHERS) { send(ws, { t: 'error', msg: `ที่นั่งผู้ชมเต็มแล้ว (${MAX_WATCHERS} คน)` }); return; }
+      if (isWatching) { room.watchers = from.filter(p => p !== me); lobbyBots.makeSpace(room); room.players.push(me); }
+      else { room.players = from.filter(p => p !== me); (room.watchers || (room.watchers = [])).push(me); }
+      broadcast(room, roomInfo(room));
       break;
     }
     case 'setChar': {
       if (!room || room.ranked) return;
       const char = cleanChar(m.char);
       const [skin, ml, outfit] = await Promise.all([cleanSkin(ws, m.skin), masteryOf(ws, char), cleanOutfit(ws, char, m.outfit)]);
-      const p = room.players.find(q => q.ws === ws);
+      const p = members(room).find(q => q.ws === ws);
       if (!p || ws.room !== room) return;
       p.char = char; p.ml = ml; p.mf = m.mf === true;
       p.skin = skin; p.outfit = outfit;
@@ -448,6 +489,7 @@ async function onMessage(ws, m) {
       break;
     case 'event': {
       if (!room || !room.racing || !room.guard) return;
+      if (watching(room, ws) && room.host !== ws.id) return;   // a watcher changes nothing in the race, unless driving the bots
       // items and ultimates only for racers this socket drives, not flagged, and no faster than the game allows
       if (m.r !== undefined) {
         if (typeof m.r !== 'string' || !mayReport(room, ws, m.r) || room.guard.flagged(m.r)) return;

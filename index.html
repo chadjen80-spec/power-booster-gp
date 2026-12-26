@@ -441,6 +441,7 @@
       <span id="lb-share-msg" class="msg"></span>
     </div>
     <ul id="lb-players" class="lb-players"></ul>
+    <div id="lb-watchers" class="lb-watchers hidden"></div>
     <div class="lb-settings">
       <label>ด่าน <select id="lb-track"></select></label>
       <label>ความยากบอท <select id="lb-diff"><option value="0">ง่าย</option><option value="1">ปกติ</option><option value="2">ยาก</option></select></label>
@@ -450,6 +451,7 @@
     <div class="row">
       <button class="btn ghost" id="lb-leave">ออกจากห้อง</button>
       <button class="btn ghost" id="lb-char">เปลี่ยนตัวละคร</button>
+      <button class="btn ghost" id="lb-watch">👁 ดูการแข่ง</button>
       <button class="btn big" id="lb-start">เริ่มแข่ง! 🏁</button>
     </div>
   </div>
@@ -507,6 +509,13 @@
     </div>
   </div>
   <div id="wrong-way" class="hidden">⟲ WRONG WAY</div>
+  <!-- Observe: whose race is on screen, and the way out (js/game.js) -->
+  <div id="watch-bar" class="watch-bar hidden">
+    <button class="btn ghost small" id="watch-prev" aria-label="ดูคนก่อนหน้า">◀</button>
+    <div class="watch-who"><small>👁 กำลังดู</small><b id="watch-name"></b></div>
+    <button class="btn ghost small" id="watch-next" aria-label="ดูคนถัดไป">▶</button>
+    <button class="btn ghost small" id="watch-exit">ออกจากการดู</button>
+  </div>
   <!-- touch controls (phones / tablets) -->
   <div id="touch-ui">
     <div id="t-stick-zone"><div id="t-stick"><div id="t-knob"></div></div><div class="t-hint">ลากเพื่อเลี้ยว</div></div>

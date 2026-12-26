@@ -16,6 +16,7 @@ function section(start, end) {
 }
 const clock = new vm.Script([
   section('const LAPS =', 'const queue ='),
+  section('const members =', 'const watching ='),
   section('function startRace(', 'function mayReport('),
   section('function startRanked(', 'setInterval(() =>'),
   '({ startRace, startRanked, watchRanked, checkRanked })',
