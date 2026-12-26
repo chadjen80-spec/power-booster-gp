@@ -473,6 +473,8 @@ body.touch .hud-tl { left: calc(14px + env(safe-area-inset-left)); }
 #rotate { display: none; position: fixed; inset: 0; z-index: 100; background: #070614; color: #fff; flex-direction: column;
   align-items: center; justify-content: center; text-align: center; font-size: 20px; gap: 10px; }
 #rotate div { font-size: 64px; }
+#rotate p { margin: 0 0 8px; }
+#rotate small { font-size: 14px; opacity: .75; max-width: 300px; line-height: 1.5; margin-top: 8px; }
 @media (orientation: portrait) { body.touch #rotate { display: flex; } }
 
 /* short landscape screens (phones): compact menus that scroll instead of overflowing */

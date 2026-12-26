@@ -92,12 +92,20 @@
   $('touch-ui').addEventListener('contextmenu', e => e.preventDefault());
 
   // ---------- fullscreen + landscape lock (where the browser allows it) ----------
-  $('btn-fullscreen').addEventListener('click', async () => {
+  // resolves to true when the browser turned the screen itself (the lock only works in fullscreen)
+  async function goLandscape() {
     try {
       if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-      if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
-    } catch (e) { /* iPhone Safari has no element fullscreen; the rotate prompt still guides the player */ }
+      if (!screen.orientation || !screen.orientation.lock) return false;
+      await screen.orientation.lock('landscape');
+      return true;
+    } catch (e) { return false; /* iPhone Safari has no element fullscreen; the rotate prompt still guides the player */ }
+  }
+  $('btn-fullscreen').addEventListener('click', goLandscape);
+  // the same from the "turn your phone" screen
+  $('btn-landscape').addEventListener('click', async () => {
+    if (!await goLandscape()) $('rotate-hint').textContent = 'เครื่องนี้หมุนจอให้เองไม่ได้ เปิด "หมุนอัตโนมัติ" แล้วหมุนเครื่องเป็นแนวนอน';
   });
   // the Android app already runs fullscreen in landscape
-  if (!document.documentElement.requestFullscreen || PB.isApp) $('btn-fullscreen').classList.add('hidden');
+  if (!document.documentElement.requestFullscreen || PB.isApp) for (const id of ['btn-fullscreen', 'btn-landscape']) $(id).classList.add('hidden');
 })();
